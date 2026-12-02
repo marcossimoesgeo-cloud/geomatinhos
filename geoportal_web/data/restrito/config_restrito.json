@@ -1,7 +1,402 @@
 {
-  "project": "Projeto_areas_irregulares",
-  "title": "Projeto Áreas Irregulares (REURB)",
+  "project": "Projetos_Internos_Servidores",
+  "title": "Servidores Internos — Projetos em Revisão e Camadas Restritas",
+  "projects": [
+    {
+      "id": "Projeto_Viario_REVISAO",
+      "title": "Malha Viária — Revisão Técnica",
+      "subtitle": "Lei nº 2.735/2025 · Versão em análise pela equipe",
+      "badge": "EM REVISÃO",
+      "icon": "fa-road-circle-check",
+      "notice": "Versão revisada e saneada para validação técnica da equipe. A malha viária original permanece ativa no acesso público."
+    },
+    {
+      "id": "Projeto_areas_irregulares",
+      "title": "Áreas Irregulares (REURB) & Dados Técnicos",
+      "subtitle": "Regularização Fundiária e Camadas Internas",
+      "badge": "INTERNO",
+      "icon": "fa-user-shield"
+    }
+  ],
   "layers": [
+    {
+      "id": "viario_rev_hierarquia",
+      "file": "viario_rev_hierarquia.geojson",
+      "title": "Hierarquia Viária Urbana — Revisada (Lei 2.735/2025)",
+      "desc": "Inclui Via Paisagística Projetada (9,5 km), saneamento de geometrias e nova simbologia",
+      "group": "viario_revisao",
+      "project": "Projeto_Viario_REVISAO",
+      "type": "line",
+      "categorized_by": "Hierarquia",
+      "weight": 3,
+      "casing": true,
+      "supports_labels": true,
+      "fill": false,
+      "visible_default": false,
+      "categories": [
+        {
+          "value": "Via Arterial",
+          "color": "#EF4444",
+          "casingColor": "#0F172A",
+          "casingExtra": 2.4,
+          "label": "Via Arterial",
+          "weight": 4.5
+        },
+        {
+          "value": "Via Coletora Tipo 1",
+          "color": "#F97316",
+          "casingColor": "#0F172A",
+          "casingExtra": 2.0,
+          "label": "Via Coletora Tipo 1",
+          "weight": 3.6
+        },
+        {
+          "value": "Via Coletora Tipo 2",
+          "color": "#FACC15",
+          "casingColor": "#0F172A",
+          "casingExtra": 1.8,
+          "label": "Via Coletora Tipo 2",
+          "weight": 3.0
+        },
+        {
+          "value": "Via Paisagística Projetada",
+          "color": "#22C55E",
+          "casingColor": "#0F172A",
+          "casingExtra": 1.8,
+          "dashArray": "8, 5",
+          "label": "Via Paisagística Projetada",
+          "weight": 3.4
+        },
+        {
+          "value": "Via Local",
+          "color": "#E2E8F0",
+          "casingColor": "#1E293B",
+          "casingExtra": 1.6,
+          "label": "Via Local",
+          "weight": 2.2
+        },
+        {
+          "value": "Via Interna",
+          "color": "#94A3B8",
+          "casingColor": "#1E293B",
+          "casingExtra": 1.2,
+          "label": "Via Interna",
+          "weight": 1.6
+        }
+      ]
+    },
+    {
+      "id": "viario_rev_estradas_rurais",
+      "file": "viario_rev_estradas_rurais.geojson",
+      "title": "Estradas Rurais e Vias de Acesso — Revisado",
+      "desc": "Estrada Velha do Cambará (roxo) e vias de acesso rurais tracejadas (Lei 2.735/2025)",
+      "group": "viario_revisao",
+      "project": "Projeto_Viario_REVISAO",
+      "type": "line",
+      "categorized_by": "Nome",
+      "weight": 3.2,
+      "casing": true,
+      "supports_labels": true,
+      "fill": false,
+      "visible_default": false,
+      "categories": [
+        {
+          "value": "Estrada Velha do Cambará",
+          "color": "#A855F7",
+          "casingColor": "#0F172A",
+          "casingExtra": 2.2,
+          "label": "Estrada Municipal (Estrada Velha do Cambará)",
+          "weight": 4.0
+        },
+        {
+          "value": "Estrada Rural do Gaivotas",
+          "color": "#E879F9",
+          "casingColor": "#0F172A",
+          "casingExtra": 1.8,
+          "dashArray": "8, 5",
+          "label": "Via de Acesso (Estrada Rural do Gaivotas)",
+          "weight": 3.2
+        },
+        {
+          "value": "Via de Acesso sem Denominação",
+          "color": "#E879F9",
+          "casingColor": "#0F172A",
+          "casingExtra": 1.6,
+          "dashArray": "6, 5",
+          "label": "Via de Acesso sem Denominação",
+          "weight": 2.8
+        }
+      ]
+    },
+    {
+      "id": "viario_rev_revestimento",
+      "file": "viario_rev_infraestrutura.geojson",
+      "title": "Tipo de Revestimento — Revisado",
+      "desc": "Alto contraste sobre satélite: asfalto, anti-pó, lajota, paralelepípedo e leito natural",
+      "group": "viario_revisao",
+      "project": "Projeto_Viario_REVISAO",
+      "type": "line",
+      "categorized_by": "Revestimento",
+      "weight": 3.0,
+      "supports_labels": true,
+      "fill": false,
+      "visible_default": false,
+      "categories": [
+        {
+          "value": "Asfalto",
+          "color": "#EF4444",
+          "label": "Asfalto",
+          "weight": 3.4
+        },
+        {
+          "value": "Anti-pó",
+          "color": "#3B82F6",
+          "label": "Anti-pó",
+          "weight": 3.0
+        },
+        {
+          "value": "Lajota Sextavada",
+          "color": "#F59E0B",
+          "label": "Lajota Sextavada",
+          "weight": 2.8
+        },
+        {
+          "value": "Paralelepípedo",
+          "color": "#A855F7",
+          "label": "Paralelepípedo",
+          "weight": 2.8
+        },
+        {
+          "value": "Leito Natural",
+          "color": "#FDE047",
+          "dashArray": "2, 5",
+          "label": "Leito Natural",
+          "weight": 2.4
+        },
+        {
+          "value": "Sem Informação",
+          "color": "#E2E8F0",
+          "dashArray": "6, 4",
+          "label": "Sem Informação",
+          "weight": 2.0
+        },
+        {
+          "value": null,
+          "color": "#94A3B8",
+          "dashArray": "2, 4",
+          "label": "Sem classificação",
+          "weight": 2.0
+        }
+      ]
+    },
+    {
+      "id": "viario_rev_iluminacao",
+      "file": "viario_rev_infraestrutura.geojson",
+      "title": "Iluminação Pública — Revisado",
+      "desc": "Tipo de luminária por trecho viário com simbologia de alto contraste",
+      "group": "viario_revisao",
+      "project": "Projeto_Viario_REVISAO",
+      "type": "line",
+      "categorized_by": "Iluminacao",
+      "weight": 3.2,
+      "supports_labels": true,
+      "fill": false,
+      "visible_default": false,
+      "categories": [
+        {
+          "value": "LED",
+          "color": "#00B4FF",
+          "label": "LED",
+          "weight": 3.0
+        },
+        {
+          "value": "Vapor de Sódio",
+          "color": "#FF8C00",
+          "label": "Vapor de Sódio",
+          "weight": 3.2
+        },
+        {
+          "value": "Vapor Metálico",
+          "color": "#C026D3",
+          "label": "Vapor Metálico",
+          "weight": 3.6
+        },
+        {
+          "value": "Vapor de Mercúrio",
+          "color": "#22C55E",
+          "label": "Vapor de Mercúrio",
+          "weight": 3.6
+        },
+        {
+          "value": "Halógena",
+          "color": "#EF4444",
+          "label": "Halógena",
+          "weight": 3.6
+        },
+        {
+          "value": "Sem Informação",
+          "color": "#E2E8F0",
+          "dashArray": "6, 4",
+          "label": "Sem Informação",
+          "weight": 2.0
+        },
+        {
+          "value": null,
+          "color": "#94A3B8",
+          "dashArray": "2, 4",
+          "label": "Sem classificação",
+          "weight": 2.0
+        }
+      ]
+    },
+    {
+      "id": "viario_rev_agua",
+      "file": "viario_rev_infraestrutura.geojson",
+      "title": "Abastecimento de Água — Saneado",
+      "desc": "9 trechos nulos no Baln. Gaivotas saneados para 'Sem Informação'",
+      "group": "viario_revisao",
+      "project": "Projeto_Viario_REVISAO",
+      "type": "line",
+      "categorized_by": "Agua",
+      "weight": 3.0,
+      "supports_labels": true,
+      "fill": false,
+      "visible_default": false,
+      "categories": [
+        {
+          "value": "Com Rede de Abastecimento de Água",
+          "color": "#2563EB",
+          "label": "Com Rede de Abastecimento",
+          "weight": 3.2
+        },
+        {
+          "value": "Sem Rede de Abastecimento de Água",
+          "color": "#EF4444",
+          "label": "Sem Rede de Abastecimento",
+          "weight": 2.8
+        },
+        {
+          "value": "Sem Informação",
+          "color": "#E2E8F0",
+          "dashArray": "6, 4",
+          "label": "Sem Informação",
+          "weight": 2.0
+        },
+        {
+          "value": null,
+          "color": "#94A3B8",
+          "dashArray": "2, 4",
+          "label": "Sem Classificação (Nulo)",
+          "weight": 2.0
+        }
+      ]
+    },
+    {
+      "id": "viario_rev_esgoto",
+      "file": "viario_rev_infraestrutura.geojson",
+      "title": "Coleta de Esgoto — Saneado",
+      "desc": "9 trechos nulos no Baln. Gaivotas saneados para 'Sem Informação'",
+      "group": "viario_revisao",
+      "project": "Projeto_Viario_REVISAO",
+      "type": "line",
+      "categorized_by": "Esgoto",
+      "weight": 3.0,
+      "supports_labels": true,
+      "fill": false,
+      "visible_default": false,
+      "categories": [
+        {
+          "value": "Com Rede de Coleta de Esgoto",
+          "color": "#22C55E",
+          "label": "Com Rede de Esgoto",
+          "weight": 3.2
+        },
+        {
+          "value": "Sem Rede de Coleta de Esgoto",
+          "color": "#EF4444",
+          "label": "Sem Rede de Esgoto",
+          "weight": 2.8
+        },
+        {
+          "value": "Sem Informação",
+          "color": "#E2E8F0",
+          "dashArray": "6, 4",
+          "label": "Sem Informação",
+          "weight": 2.0
+        },
+        {
+          "value": null,
+          "color": "#94A3B8",
+          "dashArray": "2, 4",
+          "label": "Sem Classificação (Nulo)",
+          "weight": 2.0
+        }
+      ]
+    },
+    {
+      "id": "viario_rev_eixos_base",
+      "file": "viario_rev_eixos_base.geojson",
+      "title": "Malha Viária — Eixos Nomeados (Base Revisada)",
+      "desc": "Eixos viários filtrados sem linhas auxiliares de quadra e lote",
+      "group": "viario_revisao",
+      "project": "Projeto_Viario_REVISAO",
+      "type": "line",
+      "categorized_by": "Identificacao",
+      "weight": 2.2,
+      "supports_labels": true,
+      "fill": false,
+      "visible_default": false,
+      "categories": [
+        {
+          "value": "Rodovia",
+          "color": "#8B1E24",
+          "label": "Rodovia",
+          "weight": 3.6
+        },
+        {
+          "value": "Ponte",
+          "color": "#B45309",
+          "label": "Ponte",
+          "weight": 3.0
+        },
+        {
+          "value": "Eixo de Via",
+          "color": "#475569",
+          "label": "Eixo de Via",
+          "weight": 2.2
+        },
+        {
+          "value": "Via Pavimentada com Meio Fio",
+          "color": "#64748B",
+          "label": "Via Pavimentada com Meio Fio",
+          "weight": 1.6
+        },
+        {
+          "value": "Via Não Pavimentada Sem Meio Fio",
+          "color": "#94A3B8",
+          "dashArray": "6, 4",
+          "label": "Via Não Pavimentada Sem Meio Fio",
+          "weight": 1.6
+        }
+      ]
+    },
+    {
+      "id": "viario_rev_bairros_saneada",
+      "file": "viario_rev_bairros_saneada.geojson",
+      "title": "Divisão de Bairros e Balneários (Saneada)",
+      "desc": "14 bairros/balneários unificados sem geometrias vazias, com área em km²",
+      "group": "viario_revisao",
+      "project": "Projeto_Viario_REVISAO",
+      "type": "polygon",
+      "color": "#1E40AF",
+      "weight": 2.0,
+      "dashArray": "5, 4",
+      "fill": true,
+      "fillColor": "#60A5FA",
+      "fillOpacity": 0.14,
+      "name_field": "bairro",
+      "visible_default": false
+    },
     {
       "id": "areas_publicas",
       "file": "areas_publicas.geojson",

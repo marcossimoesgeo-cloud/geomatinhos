@@ -43,6 +43,12 @@ function initGeoportal() {
     presPane.style.zIndex = '650';
     presPane.style.pointerEvents = 'auto';
 
+    // Criar Pane dedicado para contorno escuro (casing) das vias revisadas abaixo do traço colorido
+    const casingPane = map.createPane('viarioCasingPane');
+    casingPane.style.zIndex = '395';
+    casingPane.style.pointerEvents = 'none';
+    window.viarioCasingRenderer = L.canvas({ padding: 0.5, pane: 'viarioCasingPane' });
+
     // =========================================================================
     // 2. Sistema de Basemaps Duplos
     // Cada slot tem seu proprio TileLayer; zIndex determina qual fica por cima.
@@ -794,6 +800,7 @@ const geoJsonDataCache = {};
 
 // Renderer Canvas de alta performance para a malha viária e camadas lineares (desenho direto via GPU e tolerância ampliada de clique)
 const viarioCanvasRenderer = L.canvas({ padding: 0.5, tolerance: 8 });
+window.viarioCanvasRenderer = viarioCanvasRenderer;
 
 // Grupo dedicado de rótulos viários (renderizados sob demanda apenas quando ativados pelo botão minimalista)
 const viarioLabelGroup = L.layerGroup();
@@ -806,6 +813,15 @@ window.plantaLabelGroup = plantaLabelGroup;
 window.viarioIndexMap = viarioIndexMap;
 window.viarioLabelsEnabledMap = viarioLabelsEnabledMap;
 window.updateViarioLabels = updateViarioLabels;
+window.toggleViarioLayerLabels = toggleViarioLayerLabels;
+window.syncViarioLabelButtons = syncViarioLabelButtons;
+window.registerViarioIndex = function (layerId, fileKey, geojsonData) {
+    if (!layerId || !geojsonData) return;
+    if (!viarioFileIndexCache[fileKey]) {
+        viarioFileIndexCache[fileKey] = indexViarioFeatures(geojsonData);
+    }
+    viarioIndexMap[layerId] = viarioFileIndexCache[fileKey];
+};
 
 /**
  * Alterna a exibição dos rótulos de uma camada viária ou planta de loteamento (botão minimalista ao lado da camada)
@@ -1135,6 +1151,13 @@ function updateViarioLabels() {
     if (!map || !viarioLabelGroup) return;
 
     const viarioLayerOrder = [
+        'restrito_viario_rev_hierarquia',
+        'restrito_viario_rev_estradas_rurais',
+        'restrito_viario_rev_eixos_base',
+        'restrito_viario_rev_revestimento',
+        'restrito_viario_rev_iluminacao',
+        'restrito_viario_rev_agua',
+        'restrito_viario_rev_esgoto',
         'hierarquia_vias',
         'malha_viaria',
         'malha_revestimento',
@@ -1150,6 +1173,16 @@ function updateViarioLabels() {
         if (viarioLabelsEnabledMap[lid] && layersMap[lid] && map.hasLayer(layersMap[lid])) {
             activeSourceLayerId = lid;
             break;
+        }
+    }
+    if (!activeSourceLayerId) {
+        const dynKeys = Object.keys(viarioLabelsEnabledMap);
+        for (let i = 0; i < dynKeys.length; i++) {
+            const lid = dynKeys[i];
+            if (viarioLabelsEnabledMap[lid] && viarioIndexMap[lid] && layersMap[lid] && map.hasLayer(layersMap[lid])) {
+                activeSourceLayerId = lid;
+                break;
+            }
         }
     }
 
@@ -1217,7 +1250,7 @@ function updateViarioLabels() {
     for (let i = 0; i < activeList.length; i++) {
         const item = activeList[i];
 
-        if (zoom === 14 && !item.isMajor && activeSourceLayerId !== 'estradas_rurais') continue;
+        if (zoom === 14 && !item.isMajor && activeSourceLayerId !== 'estradas_rurais' && activeSourceLayerId !== 'restrito_viario_rev_estradas_rurais') continue;
 
         const b = item.bbox;
         if (b[2] < minLng || b[0] > maxLng || b[3] < minLat || b[1] > maxLat) {
@@ -1616,18 +1649,29 @@ function getZoneFeatureStyle(feature) {
  */
 function getLineFeatureStyle(feature, def) {
     if (!def.categories) {
-        return { color: def.color, weight: def.weight, dashArray: def.dashArray || null, fill: false, opacity: 1 };
+        return {
+            color: def.color,
+            weight: def.weight,
+            dashArray: def.dashArray || null,
+            lineCap: 'round',
+            lineJoin: 'round',
+            fill: false,
+            opacity: 1
+        };
     }
     const v = (feature.properties || {})[def.categorized_by];
     const cat = def.categories.find(c => c.value !== null && c.value === v) || def.categories.find(c => c.value === null);
     return {
         color: cat ? cat.color : '#9ca3af',
         weight: (cat && cat.weight) || def.weight,
-        dashArray: null,
+        dashArray: (cat && cat.dashArray) || def.dashArray || null,
+        lineCap: 'round',
+        lineJoin: 'round',
         fill: false,
         opacity: 1
     };
 }
+window.getLineFeatureStyle = getLineFeatureStyle;
 
 /**
  * Calcula o posicionamento e rotação do rótulo para feições de linha,
@@ -1833,10 +1877,13 @@ function displayFeatureDetails(feature, layerDef, latlng) {
         badgeText = zCfg ? zCfg.badge : 'Zona';
         badgeBg = zCfg ? zCfg.color : '#72075e';
         zoneDesc = zCfg ? zCfg.desc : '';
-    } else if (layerDef.id === 'limite_bairros_ipm') {
-        title = props.Layer || 'Bairro';
-        badgeText = 'Bairro / Balneário';
-        badgeBg = '#1f78b4';
+    } else if (layerDef.id === 'limite_bairros_ipm' || layerDef.id === 'restrito_viario_rev_bairros_saneada') {
+        title = props.bairro || props.Layer || 'Bairro';
+        badgeText = layerDef.id === 'restrito_viario_rev_bairros_saneada' ? 'Bairro (Base Saneada)' : 'Bairro / Balneário';
+        badgeBg = layerDef.id === 'restrito_viario_rev_bairros_saneada' ? '#1E40AF' : '#1f78b4';
+        if (props.area_km2 != null) {
+            zoneDesc = `Área consolidada na base saneada: <b>${Number(props.area_km2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} km²</b>`;
+        }
     } else if (layerDef.type === 'planta') {
         const codLote = props.cod_lote || '-';
         title = `Lote ${codLote}`;
@@ -1863,7 +1910,7 @@ function displayFeatureDetails(feature, layerDef, latlng) {
         title = props.Logradouro || props.Nome || layerDef.title;
         badgeText = layerDef.title;
         badgeBg = getLineFeatureStyle(feature, layerDef).color;
-        if (badgeBg === '#ffffff' || badgeBg === '#fffa72' || badgeBg === '#e0e0e0') badgeBg = '#64748b';
+        if (/^#(ffffff|fffa72|e0e0e0|e2e8f0|fde047|facc15)$/i.test(badgeBg)) badgeBg = '#475569';
         const segs = feature.geometry.type === 'MultiLineString' ? feature.geometry.coordinates : [feature.geometry.coordinates];
         let len = 0;
         segs.forEach(seg => {
@@ -2325,8 +2372,9 @@ function updateLayerCounters() {
         sideBadge.classList.toggle('has-active', totalActive > 0);
     }
 
-    const groupIds = ['group-zoneamento', 'group-admin', 'group-preservacao', 'group-ambiental', 'group-publicos', 'group-viario', 'group-plantas'];
-    groupIds.forEach(gid => {
+    document.querySelectorAll('#tab-camadas [data-group-container]').forEach(groupEl => {
+        const gid = groupEl.getAttribute('data-group-container');
+        if (!gid) return;
         const container = document.getElementById(gid);
         const pill = document.getElementById('count-' + gid);
         if (container && pill) {

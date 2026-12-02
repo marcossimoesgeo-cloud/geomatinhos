@@ -11,6 +11,7 @@ const GeoTools = (() => {
     const state = {
         panel: null,
         restrictedIds: new Set(),
+        restrictedCasingLayers: new Map(),
         restrictedGroupEl: null,
         drawnItems: null,
         drawnList: [],
@@ -3147,82 +3148,354 @@ const GeoTools = (() => {
         return def;
     }
 
-    function buildRestrictedGroup(defs) {
-        if (state.restrictedGroupEl) state.restrictedGroupEl.remove();
+    function getCasingStyle(feature, def) {
+        const base = (window.getLineFeatureStyle ? window.getLineFeatureStyle(feature, def) : { weight: def.weight || 2.5 });
+        let casingColor = '#0F172A';
+        let extra = 2.0;
+        if (def.categories) {
+            const v = (feature.properties || {})[def.categorized_by];
+            const cat = def.categories.find(c => c.value !== null && c.value === v) || def.categories.find(c => c.value === null);
+            if (cat && cat.casingColor) casingColor = cat.casingColor;
+            if (cat && cat.casingExtra != null) extra = cat.casingExtra;
+        }
+        return {
+            color: casingColor,
+            weight: (base.weight || 2.5) + extra,
+            dashArray: null,
+            lineCap: 'round',
+            lineJoin: 'round',
+            fill: false,
+            opacity: 0.92
+        };
+    }
+
+    function buildBadgeStyle(def) {
+        if (def.type === 'line' && def.categories && def.categories.length) {
+            const cols = def.categories.filter(c => c.value !== null && c.color).slice(0, 5).map(c => c.color);
+            if (cols.length >= 2) {
+                return `background: linear-gradient(90deg, ${cols.join(', ')}); height: 6px; align-self: center; border: 1px solid rgba(15,23,42,0.45);`;
+            }
+            if (cols.length === 1) {
+                return `background: ${cols[0]}; height: 6px; align-self: center;`;
+            }
+        }
+        if (def.type === 'line') {
+            return `background: ${esc(def.color || '#16a34a')}; height: 6px; align-self: center;`;
+        }
+        const borderStyle = def.dashArray ? 'dashed' : 'solid';
+        return `background:${esc(def.fillColor || def.color || '#16a34a')};border:2px ${borderStyle} ${esc(def.color || '#14532d')};`;
+    }
+
+    function buildLineLegendHTML(def) {
+        if (def.type !== 'line' || !def.categories || !def.categories.length) return '';
+        const items = def.categories
+            .filter(c => c.value !== null || c.label)
+            .map(c => {
+                const isDashed = !!c.dashArray;
+                const swStyle = isDashed
+                    ? `border-top:3px dashed ${esc(c.color)};background:transparent;`
+                    : `background:${esc(c.color)};border:1px solid rgba(15,23,42,0.35);`;
+                return `<span class="line-legend-item"><i class="line-sw" style="${swStyle}"></i>${esc(c.label || c.value || 'Outros')}</span>`;
+            });
+        return `<span class="line-legend">${items.join('')}</span>`;
+    }
+
+    function syncStaffSectionVisibility() {
+        const locked = $('staff-locked-panel');
+        const unlocked = $('staff-internal-groups');
+        const staff = !!(window.GeoAuth && GeoAuth.isStaff());
+        if (locked) locked.style.display = staff ? 'none' : 'block';
+        if (unlocked) unlocked.style.display = staff ? 'block' : 'none';
+    }
+
+    function buildRestrictedGroup(defs, projectsMeta) {
+        const unlockedContainer = $('staff-internal-groups');
+        if (state.restrictedGroupEl) {
+            state.restrictedGroupEl.remove();
+            state.restrictedGroupEl = null;
+        }
+        if (unlockedContainer) unlockedContainer.innerHTML = '';
+        syncStaffSectionVisibility();
         if (!GeoAuth.isStaff()) return;
-        const tab = $('tab-camadas');
-        const group = document.createElement('div');
-        group.className = 'layer-group restricted-group';
-        group.innerHTML = `<div class="group-header" data-toggle="group-restrito"><span><i class="fa-solid fa-user-shield"></i> Projeto Áreas Irregulares & Camadas Internas <small class="badge-staff">SERVIDORES</small></span><i class="fa-solid fa-chevron-down toggle-icon"></i></div>
-            <div class="group-content" id="group-restrito"></div>`;
-        const content = group.querySelector('.group-content');
+
+        const targetHost = unlockedContainer || $('tab-camadas');
+        if (!targetHost) return;
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'staff-unlocked-wrapper';
+
+        // Banner institucional de Servidores Internos
+        const banner = document.createElement('div');
+        banner.className = 'staff-section-banner';
+        banner.innerHTML = `
+            <div class="staff-section-banner-left">
+                <i class="fa-solid fa-user-shield"></i>
+                <div>
+                    <div class="staff-section-banner-title">Servidores Internos</div>
+                    <div class="staff-section-banner-sub">${esc(GeoAuth.email())}</div>
+                </div>
+            </div>
+            <span class="badge-staff">ATIVO</span>`;
+        wrapper.appendChild(banner);
+
+        // Agrupar camadas por projeto (Malha Viária Revisada primeiro, depois REURB / Internas)
+        const defaultProjects = [
+            {
+                id: 'Projeto_Viario_REVISAO',
+                title: 'Malha Viária — Revisão Técnica',
+                subtitle: 'Lei nº 2.735/2025 · Versão em análise pela equipe',
+                badge: 'EM REVISÃO',
+                icon: 'fa-road',
+                notice: 'Versão revisada e saneada para validação da equipe. A malha original permanece ativa no acesso público.'
+            },
+            {
+                id: 'Projeto_areas_irregulares',
+                title: 'Áreas Irregulares (REURB) & Dados Técnicos',
+                subtitle: 'Regularização Fundiária e Camadas Internas',
+                badge: 'INTERNO',
+                icon: 'fa-shield-halved'
+            }
+        ];
+        const metaList = (Array.isArray(projectsMeta) && projectsMeta.length) ? projectsMeta : defaultProjects;
+        const metaById = {};
+        metaList.forEach(p => { metaById[p.id] = p; });
+
+        const grouped = new Map();
+        metaList.forEach(p => grouped.set(p.id, []));
         defs.forEach(def => {
-            const item = document.createElement('div');
-            item.className = 'layer-item';
-            item.innerHTML = `<label class="layer-label"><span class="layer-badge" style="background:${esc(def.fillColor || def.color || '#16a34a')};border:2px solid ${esc(def.color || '#14532d')};"></span><span><i class="fa-solid fa-lock lock-ico"></i> ${esc(def.title || def.id)}</span></label>
-                <div class="layer-item-actions">
-                    <button type="button" class="btn-zoom-layer" data-restrito-zoom="${esc(def.id)}" title="Enquadrar camada no mapa"><i class="fa-solid fa-magnifying-glass-location"></i></button>
-                    <label class="switch"><input type="checkbox" id="layer-${esc(def.id)}"><span class="slider"></span></label>
-                </div>`;
-            content.appendChild(item);
+            const pid = def.project || 'Projeto_areas_irregulares';
+            if (!grouped.has(pid)) grouped.set(pid, []);
+            grouped.get(pid).push(def);
         });
-        content.querySelectorAll('[data-restrito-zoom]').forEach(btn => {
-            btn.addEventListener('click', e => {
-                e.stopPropagation();
-                const lid = btn.getAttribute('data-restrito-zoom');
-                const g = layersMap[lid];
-                const cb = $('layer-' + lid);
-                if (cb && !cb.checked) {
-                    cb.checked = true;
-                    cb.dispatchEvent(new Event('change'));
-                }
-                if (g && g.getBounds && g.getBounds().isValid()) {
-                    map.fitBounds(g.getBounds(), { padding: [40, 40], maxZoom: 18 });
+
+        grouped.forEach((groupDefs, pid) => {
+            if (!groupDefs.length) return;
+            const meta = metaById[pid] || {
+                id: pid,
+                title: pid,
+                subtitle: 'Camadas restritas para servidores',
+                badge: 'INTERNO',
+                icon: 'fa-user-shield'
+            };
+            const isViarioRev = pid === 'Projeto_Viario_REVISAO';
+            const contentId = isViarioRev ? 'group-restrito-viario' : ('group-restrito-' + pid.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+
+            const group = document.createElement('div');
+            group.className = 'layer-group restricted-group ' + (isViarioRev ? 'restricted-viario-group' : 'restricted-reurb-group');
+            group.setAttribute('data-group-container', contentId);
+
+            const iconClass = meta.icon === 'fa-road-circle-check' ? 'fa-road' : (meta.icon || 'fa-user-shield');
+            const badgeClass = isViarioRev ? 'badge-review' : 'badge-staff';
+
+            group.innerHTML = `
+                <div class="group-header" data-toggle="${esc(contentId)}">
+                    <div class="group-header-left">
+                        <i class="fa-solid ${esc(iconClass)} group-ico" style="color: ${isViarioRev ? '#b45309' : '#15803d'};"></i>
+                        <div>
+                            <div class="group-title-text">${esc(meta.title)} <small class="${badgeClass}">${esc(meta.badge || 'INTERNO')}</small></div>
+                            <div class="group-subtitle-text">${esc(meta.subtitle || '')}</div>
+                        </div>
+                    </div>
+                    <div class="group-header-right">
+                        <span class="group-count-pill" id="count-${esc(contentId)}">0/${groupDefs.length}</span>
+                        <i class="fa-solid fa-chevron-${isViarioRev ? 'down' : 'right'} toggle-icon"></i>
+                    </div>
+                </div>
+                <div class="group-content" id="${esc(contentId)}" style="display: ${isViarioRev ? 'block' : 'none'};"></div>`;
+
+            const content = group.querySelector('.group-content');
+
+            if (meta.notice) {
+                const noticeEl = document.createElement('div');
+                noticeEl.className = 'staff-review-notice';
+                noticeEl.innerHTML = `<i class="fa-solid fa-clipboard-check"></i> <span>${esc(meta.notice)}</span>`;
+                content.appendChild(noticeEl);
+            }
+
+            groupDefs.forEach(def => {
+                const item = document.createElement('div');
+                item.className = 'layer-item';
+                item.setAttribute('data-layer-row', def.id);
+                const legendHtml = buildLineLegendHTML(def);
+                const descHtml = def.desc ? `<span class="layer-desc-sub">${esc(def.desc)}</span>` : '';
+                const labelBtnHtml = def.supports_labels
+                    ? `<button type="button" class="btn-label-layer" data-label-layer="${esc(def.id)}" title="Mostrar/ocultar rótulos dos nomes das vias"><i class="fa-solid fa-tag"></i></button>`
+                    : '';
+
+                item.innerHTML = `
+                    <label class="layer-label" for="layer-${esc(def.id)}">
+                        <span class="layer-badge" style="${buildBadgeStyle(def)}"></span>
+                        <div class="layer-text-wrap">
+                            <span class="layer-name"><i class="fa-solid fa-lock lock-ico"></i> ${esc(def.title || def.id)}</span>
+                            ${descHtml}
+                            ${legendHtml}
+                        </div>
+                    </label>
+                    <div class="layer-actions">
+                        ${labelBtnHtml}
+                        <button type="button" class="btn-zoom-layer" data-restrito-zoom="${esc(def.id)}" title="Ligar e enquadrar ${esc(def.title || def.id)}">
+                            <i class="fa-solid fa-magnifying-glass-location"></i>
+                        </button>
+                        <label class="switch">
+                            <input type="checkbox" id="layer-${esc(def.id)}">
+                            <span class="slider"></span>
+                        </label>
+                    </div>`;
+                content.appendChild(item);
+            });
+
+            content.querySelectorAll('[data-restrito-zoom]').forEach(btn => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const lid = btn.getAttribute('data-restrito-zoom');
+                    const g = layersMap[lid];
+                    const cb = $('layer-' + lid);
+                    if (cb && !cb.checked) {
+                        cb.checked = true;
+                        cb.dispatchEvent(new Event('change'));
+                    }
+                    if (g && g.getBounds && g.getBounds().isValid()) {
+                        map.fitBounds(g.getBounds(), { padding: [45, 45], maxZoom: 17 });
+                        toast('Camada interna ativada e enquadrada no mapa!', 'ok', 2000);
+                    }
+                });
+            });
+
+            content.querySelectorAll('.btn-label-layer').forEach(btn => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const lid = btn.getAttribute('data-label-layer');
+                    if (window.toggleViarioLayerLabels) window.toggleViarioLayerLabels(lid);
+                });
+            });
+
+            group.querySelector('.group-header').addEventListener('click', () => {
+                const open = content.style.display !== 'none';
+                content.style.display = open ? 'none' : 'block';
+                group.querySelector('.toggle-icon').className = `fa-solid fa-chevron-${open ? 'right' : 'down'} toggle-icon`;
+            });
+
+            wrapper.appendChild(group);
+        });
+
+        if (unlockedContainer) {
+            unlockedContainer.appendChild(wrapper);
+        } else {
+            const firstGroup = targetHost.querySelector('.layer-group');
+            if (firstGroup) firstGroup.parentNode.insertBefore(wrapper, firstGroup);
+            else targetHost.appendChild(wrapper);
+        }
+        state.restrictedGroupEl = wrapper;
+    }
+
+    async function fetchMergedRestrictedManifest() {
+        let remoteManifest = null;
+        let localManifest = null;
+        try {
+            remoteManifest = await GeoAuth.fetchJSON(GeoAuth.manifest);
+        } catch (e) { /* segue para manifesto local */ }
+        try {
+            const res = await fetch(`data/restrito/${GeoAuth.manifest}`);
+            if (res.ok) localManifest = await res.json();
+        } catch (e) { /* ignora se indisponível */ }
+
+        const mergedLayers = [];
+        const seenIds = new Set();
+        // Prioriza ordem e definições atualizadas do repositório local, preservando camadas extras do bucket
+        [localManifest, remoteManifest].forEach(m => {
+            if (!m || !Array.isArray(m.layers)) return;
+            m.layers.forEach(l => {
+                if (l && l.id && !seenIds.has(l.id)) {
+                    seenIds.add(l.id);
+                    mergedLayers.push(l);
                 }
             });
         });
-        group.querySelector('.group-header').addEventListener('click', () => {
-            const open = content.style.display !== 'none';
-            content.style.display = open ? 'none' : 'block';
-            group.querySelector('.toggle-icon').className = `fa-solid fa-chevron-${open ? 'right' : 'down'} toggle-icon`;
-        });
-        const firstGroup = tab.querySelector('.layer-group');
-        if (firstGroup) firstGroup.parentNode.insertBefore(group, firstGroup);
-        else tab.appendChild(group);
-        state.restrictedGroupEl = group;
+
+        const projects = (localManifest && Array.isArray(localManifest.projects))
+            ? localManifest.projects
+            : (remoteManifest && Array.isArray(remoteManifest.projects) ? remoteManifest.projects : null);
+
+        return { layers: mergedLayers, projects };
     }
 
     async function loadRestricted() {
         unloadRestricted();
+        syncStaffSectionVisibility();
         if (!GeoAuth.isStaff()) return;
         const allDefs = [];
+        let projectsMeta = null;
 
-        // 1. Camadas restritas do Projeto_areas_irregulares / bucket privado de servidores
+        // 1. Camadas restritas (Projeto_Viario_REVISAO, Projeto_areas_irregulares e demais camadas internas)
         try {
-            const manifest = await GeoAuth.fetchJSON(GeoAuth.manifest);
+            const manifest = await fetchMergedRestrictedManifest();
+            projectsMeta = manifest.projects;
             const bucketDefs = (manifest.layers || []).map(d => Object.assign({}, d, { id: 'restrito_' + d.id }));
+            const fileCache = {};
+
             for (const def of bucketDefs) {
                 try {
-                    const data = await GeoAuth.fetchJSON(def.file);
-                    const group = L.geoJSON(data, {
-                        style: genericStyle(def),
-                        onEachFeature: (feature, layer) => {
-                            layer.layerDef = def;
-                            const p = feature.properties || {};
-                            const areaTxt = p.area_m2 ? ` · ${Number(p.area_m2).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m² (${Number(p.area_ha || (p.area_m2 / 10000)).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha)` : '';
-                            layer.bindTooltip(`<i class="fa-solid fa-lock"></i> <b>${esc(featureName(p, def))}</b>${areaTxt}`, { sticky: true });
-                            setupFeatureInteractions(feature, layer, def);
+                    if (!fileCache[def.file]) {
+                        fileCache[def.file] = await GeoAuth.fetchJSON(def.file);
+                    }
+                    const data = fileCache[def.file];
+                    let group;
+
+                    if (def.type === 'line') {
+                        const lineRenderer = window.viarioCanvasRenderer || L.canvas({ padding: 0.5, tolerance: 8 });
+                        group = L.geoJSON(data, {
+                            renderer: lineRenderer,
+                            filter: feature => feature && feature.geometry && (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString'),
+                            style: feature => (window.getLineFeatureStyle ? window.getLineFeatureStyle(feature, def) : genericStyle(def)),
+                            onEachFeature: (feature, layer) => {
+                                layer.layerDef = def;
+                                setupFeatureInteractions(feature, layer, def);
+                            }
+                        });
+
+                        // Contorno escuro (casing) abaixo das linhas revisadas para máximo contraste sobre satélite/ortofoto
+                        if (def.casing && window.viarioCasingRenderer) {
+                            const casingLayer = L.geoJSON(data, {
+                                renderer: window.viarioCasingRenderer,
+                                interactive: false,
+                                filter: feature => feature && feature.geometry && (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString'),
+                                style: feature => getCasingStyle(feature, def)
+                            });
+                            state.restrictedCasingLayers.set(def.id, casingLayer);
+                            group.on('add', () => { if (map && !map.hasLayer(casingLayer)) casingLayer.addTo(map); });
+                            group.on('remove', () => { if (map && map.hasLayer(casingLayer)) map.removeLayer(casingLayer); });
                         }
-                    });
+
+                        if (def.supports_labels && window.registerViarioIndex) {
+                            window.registerViarioIndex(def.id, 'restrito:' + def.file, data);
+                        }
+                    } else {
+                        group = L.geoJSON(data, {
+                            style: genericStyle(def),
+                            onEachFeature: (feature, layer) => {
+                                layer.layerDef = def;
+                                const p = feature.properties || {};
+                                const areaTxt = p.area_km2 != null
+                                    ? ` · ${Number(p.area_km2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} km²`
+                                    : (p.area_m2 ? ` · ${Number(p.area_m2).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m² (${Number(p.area_ha || (p.area_m2 / 10000)).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha)` : '');
+                                layer.bindTooltip(`<i class="fa-solid fa-lock"></i> <b>${esc(featureName(p, def))}</b>${areaTxt}`, { sticky: true });
+                                setupFeatureInteractions(feature, layer, def);
+                            }
+                        });
+                    }
+
                     layersMap[def.id] = group;
                     state.restrictedIds.add(def.id);
                     allDefs.push(def);
-                } catch (e) { console.warn('Camada restrita ausente:', def.id); }
+                } catch (e) { console.warn('Camada restrita ausente:', def.id, e); }
             }
-        } catch (e) { /* bucket restrito ainda sem arquivos extras */ }
+        } catch (e) { console.warn('Erro ao ler manifesto restrito:', e); }
 
-        // 2. Camada técnica interna automática para servidores
+        // 2. Camada técnica interna automática para servidores (alocada no grupo REURB/Internas)
         const techDef = buildTechnicalCentroidsLayer();
+        techDef.project = 'Projeto_areas_irregulares';
         allDefs.push(techDef);
 
         if (!GeoAuth.isStaff()) {
@@ -3230,13 +3503,23 @@ const GeoTools = (() => {
             return;
         }
 
-        buildRestrictedGroup(allDefs);
+        buildRestrictedGroup(allDefs, projectsMeta);
         allDefs.forEach(def => {
             const cb = $('layer-' + def.id);
             const g = layersMap[def.id];
             if (cb && g) {
                 cb.addEventListener('change', () => {
-                    cb.checked ? g.addTo(map) : map.removeLayer(g);
+                    if (cb.checked) {
+                        g.addTo(map);
+                        if (def.type === 'line' && window.updateViarioLabels) window.updateViarioLabels();
+                    } else {
+                        map.removeLayer(g);
+                        if (def.type === 'line' && window.viarioLabelsEnabledMap) {
+                            window.viarioLabelsEnabledMap[def.id] = false;
+                            if (window.syncViarioLabelButtons) window.syncViarioLabelButtons();
+                            if (window.updateViarioLabels) window.updateViarioLabels();
+                        }
+                    }
                     if (window.updateLayerCounters) window.updateLayerCounters();
                 });
                 if (def.visible_default) { cb.checked = true; g.addTo(map); }
@@ -3247,14 +3530,25 @@ const GeoTools = (() => {
     }
 
     function unloadRestricted() {
+        state.restrictedCasingLayers.forEach(cl => {
+            if (cl && map && map.hasLayer(cl)) map.removeLayer(cl);
+            if (cl && cl.clearLayers) cl.clearLayers();
+        });
+        state.restrictedCasingLayers.clear();
         state.restrictedIds.forEach(id => {
             const g = layersMap[id];
             if (g) { map.removeLayer(g); if (g.clearLayers) g.clearLayers(); }
             delete layersMap[id];
+            if (window.viarioLabelsEnabledMap) delete window.viarioLabelsEnabledMap[id];
+            if (window.viarioIndexMap) delete window.viarioIndexMap[id];
         });
         if (typeof activeHighlight !== 'undefined' && activeHighlight && activeHighlight.layerDef && state.restrictedIds.has(activeHighlight.layerDef.id)) activeHighlight = null;
         state.restrictedIds.clear();
         if (state.restrictedGroupEl) { state.restrictedGroupEl.remove(); state.restrictedGroupEl = null; }
+        const unlockedContainer = $('staff-internal-groups');
+        if (unlockedContainer) unlockedContainer.innerHTML = '';
+        syncStaffSectionVisibility();
+        if (window.updateViarioLabels) window.updateViarioLabels();
         if (typeof fillLayerSelect === 'function') fillLayerSelect();
         if (window.updateLayerCounters) window.updateLayerCounters();
         const d = $('info-details');
@@ -3517,6 +3811,11 @@ const GeoTools = (() => {
         });
         GeoAuth.onChange(onAuthChange);
         GeoAuth.onChange(syncAdminUI);
+        const btnStaffLogin = $('btn-staff-section-login');
+        if (btnStaffLogin) {
+            btnStaffLogin.addEventListener('click', () => GeoAuth.openLogin('signin'));
+        }
+        syncStaffSectionVisibility();
         setupUsageTracking();
         syncAdminUI();
         if (/[?&]selftest=1/.test(location.search)) setTimeout(selfTest, 4000);

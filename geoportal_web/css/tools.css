@@ -276,8 +276,112 @@ body.dark .vx-table th { background: #0f172a; color: #5eead4; }
 .detail-actions { display: flex; gap: 8px; margin: 10px 0 14px; }
 .restricted-group { border: 2px solid #16a34a !important; }
 .restricted-group .group-header { background: rgba(22, 163, 74, 0.14); color: #14532d; }
-.badge-staff { font-size: 0.6rem; background: #16a34a; color: #fff; padding: 2px 6px; border-radius: 4px; letter-spacing: 0.5px; margin-left: 4px; }
-.lock-ico { color: #16a34a; font-size: 0.75rem; }
+.restricted-viario-group { border: 2px solid #d97706 !important; }
+.restricted-viario-group .group-header { background: rgba(217, 119, 6, 0.13); color: #78350f; }
+.badge-staff { font-size: 0.6rem; background: #16a34a; color: #fff; padding: 2px 6px; border-radius: 4px; letter-spacing: 0.5px; margin-left: 4px; font-weight: 700; vertical-align: middle; }
+.badge-review { font-size: 0.6rem; background: #d97706; color: #fff; padding: 2px 6px; border-radius: 4px; letter-spacing: 0.5px; margin-left: 4px; font-weight: 700; vertical-align: middle; }
+.lock-ico { color: #16a34a; font-size: 0.72rem; margin-right: 2px; }
+.restricted-viario-group .lock-ico { color: #b45309; }
+
+/* ---------- Seção Servidores Internos (Sidebar) ---------- */
+.staff-internal-section { margin: 8px 0 10px; }
+.staff-locked-panel {
+    background: linear-gradient(135deg, #f8fafc, #f0fdf4);
+    border: 1.5px dashed #16a34a;
+    border-radius: 10px;
+    padding: 10px 11px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+.staff-locked-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+}
+.staff-locked-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #14532d;
+}
+.staff-locked-title i { color: #16a34a; font-size: 0.95rem; }
+.badge-staff-locked {
+    font-size: 0.62rem;
+    font-weight: 700;
+    background: #14532d;
+    color: #fff;
+    padding: 2px 7px;
+    border-radius: 999px;
+    letter-spacing: 0.4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.staff-locked-desc {
+    font-size: 0.73rem;
+    line-height: 1.4;
+    color: #334155;
+    margin: 0 0 8px 0;
+}
+.btn-staff-section-login {
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 7px;
+    background: linear-gradient(135deg, #0d3b66, #15803d);
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    transition: transform 0.15s ease, filter 0.15s ease;
+}
+.btn-staff-section-login:hover { filter: brightness(1.08); transform: translateY(-1px); }
+
+.staff-section-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: linear-gradient(135deg, #14532d, #166534);
+    color: #ffffff;
+    border-radius: 9px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    box-shadow: 0 3px 10px rgba(20, 83, 45, 0.2);
+}
+.staff-section-banner-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.staff-section-banner-left i { font-size: 1rem; color: #86efac; flex-shrink: 0; }
+.staff-section-banner-title { font-size: 0.8rem; font-weight: 700; line-height: 1.2; }
+.staff-section-banner-sub { font-size: 0.68rem; color: #dcfce7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.staff-review-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+    border-radius: 7px;
+    padding: 7px 9px;
+    margin: 6px 8px 4px;
+    font-size: 0.72rem;
+    line-height: 1.35;
+    color: #78350f;
+}
+.staff-review-notice i { color: #d97706; margin-top: 2px; flex-shrink: 0; }
+
+body.dark .staff-locked-panel { background: #1e293b; border-color: #22c55e; }
+body.dark .staff-locked-title { color: #86efac; }
+body.dark .staff-locked-desc { color: #cbd5e1; }
+body.dark .restricted-viario-group .group-header { background: rgba(217, 119, 6, 0.22); color: #fde68a; }
+body.dark .restricted-group .group-header { color: #bbf7d0; }
+body.dark .staff-review-notice { background: rgba(217, 119, 6, 0.16); border-color: #b45309; color: #fef3c7; }
 .staff-tech-card { border: 1.5px solid #16a34a !important; background: #f0fdf4 !important; }
 .staff-locked-card { border: 1px dashed #94a3b8 !important; background: #f8fafc !important; font-size: 0.76rem; color: #475569; padding: 10px 12px !important; }
 .draw-note { font-weight: 700; background: #fff8e1; border: 1px solid #f59e0b; color: #1e293b; }
