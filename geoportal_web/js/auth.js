@@ -298,24 +298,63 @@ const GeoAuth = (() => {
         setSession(null);
     }
 
+    async function fetchWithTimeout(url, fetchOpts, ms) {
+        const timeoutMs = ms || 6000;
+        if (typeof AbortController !== 'undefined') {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+            try {
+                return await fetch(url, Object.assign({}, fetchOpts, { signal: ctrl.signal }));
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+        return await fetch(url, fetchOpts);
+    }
+
     /** Baixa um arquivo JSON restrito (só funciona com sessão ativa de servidor). */
-    async function fetchJSON(path) {
+    async function fetchJSON(path, opts = {}) {
         if (!isStaff()) throw new Error('Sem sessão de servidor.');
         const cleanPath = String(path || '').replace(/^\/+/, '');
         const bucket = cfg.bucket || 'restrito';
-        if (configured() && session && session.access_token) {
+        const timeoutMs = opts.timeoutMs || 6000;
+
+        const tryLocal = async () => {
+            const localRes = await fetchWithTimeout(`data/restrito/${cleanPath}`, { cache: 'no-cache' }, Math.max(timeoutMs, 15000));
+            if (localRes.ok) return await localRes.json();
+            return null;
+        };
+
+        const tryRemote = async () => {
+            if (!(configured() && session && session.access_token)) return null;
             try {
-                const res = await fetch(`${projectUrl()}/storage/v1/object/authenticated/${bucket}/${cleanPath}`, {
-                    headers: {
-                        'apikey': cfg.anonKey,
-                        'Authorization': 'Bearer ' + session.access_token
-                    }
-                });
+                const res = await fetchWithTimeout(
+                    `${projectUrl()}/storage/v1/object/authenticated/${bucket}/${cleanPath}`,
+                    {
+                        cache: 'no-cache',
+                        headers: {
+                            'apikey': cfg.anonKey,
+                            'Authorization': 'Bearer ' + session.access_token
+                        }
+                    },
+                    timeoutMs
+                );
                 if (res.ok) return await res.json();
-            } catch (e) { /* fallback local abaixo */ }
+            } catch (e) { /* fallback abaixo */ }
+            return null;
+        };
+
+        if (opts.preferLocal) {
+            const localData = await tryLocal();
+            if (localData !== null) return localData;
+            const remoteData = await tryRemote();
+            if (remoteData !== null) return remoteData;
+        } else {
+            const remoteData = await tryRemote();
+            if (remoteData !== null) return remoteData;
+            const localData = await tryLocal();
+            if (localData !== null) return localData;
         }
-        const localRes = await fetch(`data/restrito/${cleanPath}`);
-        if (localRes.ok) return await localRes.json();
         throw new Error('Arquivo restrito não encontrado.');
     }
 
@@ -379,7 +418,7 @@ const GeoAuth = (() => {
         if (isStaff()) {
             setTimeout(() => {
                 listeners.forEach(fn => { try { fn(true); } catch (e) { console.error(e); } });
-            }, 300);
+            }, 50);
         }
     }
 

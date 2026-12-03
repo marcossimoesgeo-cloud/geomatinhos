@@ -13,6 +13,10 @@ const GeoTools = (() => {
         restrictedIds: new Set(),
         restrictedCasingLayers: new Map(),
         restrictedGroupEl: null,
+        restrictedLoadSeq: 0,
+        restrictedDefsById: new Map(),
+        restrictedFilePromises: new Map(),
+        restrictedLayerPromises: new Map(),
         drawnItems: null,
         drawnList: [],
         drawnRedoStack: [],
@@ -3345,11 +3349,23 @@ const GeoTools = (() => {
             });
 
             content.querySelectorAll('[data-restrito-zoom]').forEach(btn => {
-                btn.addEventListener('click', e => {
+                btn.addEventListener('click', async e => {
                     e.preventDefault();
                     e.stopPropagation();
                     const lid = btn.getAttribute('data-restrito-zoom');
-                    const g = layersMap[lid];
+                    const def = state.restrictedDefsById.get(lid);
+                    const seq = state.restrictedLoadSeq;
+                    let g = layersMap[lid];
+                    if (!g && def) {
+                        toast('Carregando camada interna...', 'info', 1800);
+                        try {
+                            g = await ensureRestrictedLayerLoaded(def, seq);
+                        } catch (err) {
+                            toast('Não foi possível carregar esta camada interna.', 'err');
+                            return;
+                        }
+                    }
+                    if (!g || seq !== state.restrictedLoadSeq) return;
                     const cb = $('layer-' + lid);
                     if (cb && !cb.checked) {
                         cb.checked = true;
@@ -3363,10 +3379,22 @@ const GeoTools = (() => {
             });
 
             content.querySelectorAll('.btn-label-layer').forEach(btn => {
-                btn.addEventListener('click', e => {
+                btn.addEventListener('click', async e => {
                     e.preventDefault();
                     e.stopPropagation();
                     const lid = btn.getAttribute('data-label-layer');
+                    const def = state.restrictedDefsById.get(lid);
+                    const seq = state.restrictedLoadSeq;
+                    if (!layersMap[lid] && def) {
+                        toast('Carregando rótulos da camada...', 'info', 1800);
+                        try {
+                            await ensureRestrictedLayerLoaded(def, seq);
+                        } catch (err) {
+                            toast('Não foi possível carregar esta camada interna.', 'err');
+                            return;
+                        }
+                    }
+                    if (seq !== state.restrictedLoadSeq) return;
                     if (window.toggleViarioLayerLabels) window.toggleViarioLayerLabels(lid);
                 });
             });
@@ -3391,15 +3419,22 @@ const GeoTools = (() => {
     }
 
     async function fetchMergedRestrictedManifest() {
+        const localPromise = fetch(`data/restrito/${GeoAuth.manifest}`, { cache: 'no-cache' })
+            .then(r => (r.ok ? r.json() : null))
+            .catch(() => null);
+        const remotePromise = GeoAuth.fetchJSON(GeoAuth.manifest, { preferLocal: false, timeoutMs: 3500 })
+            .catch(() => null);
+
+        const localManifest = await localPromise;
         let remoteManifest = null;
-        let localManifest = null;
-        try {
-            remoteManifest = await GeoAuth.fetchJSON(GeoAuth.manifest);
-        } catch (e) { /* segue para manifesto local */ }
-        try {
-            const res = await fetch(`data/restrito/${GeoAuth.manifest}`);
-            if (res.ok) localManifest = await res.json();
-        } catch (e) { /* ignora se indisponível */ }
+        if (localManifest) {
+            remoteManifest = await Promise.race([
+                remotePromise,
+                new Promise(resolve => setTimeout(() => resolve(null), 150))
+            ]);
+        } else {
+            remoteManifest = await remotePromise;
+        }
 
         const mergedLayers = [];
         const seenIds = new Set();
@@ -3421,115 +3456,197 @@ const GeoTools = (() => {
         return { layers: mergedLayers, projects };
     }
 
+    function buildRestrictedLayerFromData(def, data) {
+        let group;
+        if (def.type === 'line') {
+            const lineRenderer = window.viarioCanvasRenderer || L.canvas({ padding: 0.5, tolerance: 8 });
+            group = L.geoJSON(data, {
+                renderer: lineRenderer,
+                filter: feature => feature && feature.geometry && (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString'),
+                style: feature => (window.getLineFeatureStyle ? window.getLineFeatureStyle(feature, def) : genericStyle(def)),
+                onEachFeature: (feature, layer) => {
+                    layer.layerDef = def;
+                    setupFeatureInteractions(feature, layer, def);
+                }
+            });
+
+            // Contorno escuro (casing) abaixo das linhas revisadas para máximo contraste sobre satélite/ortofoto
+            if (def.casing && window.viarioCasingRenderer) {
+                const casingLayer = L.geoJSON(data, {
+                    renderer: window.viarioCasingRenderer,
+                    interactive: false,
+                    filter: feature => feature && feature.geometry && (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString'),
+                    style: feature => getCasingStyle(feature, def)
+                });
+                state.restrictedCasingLayers.set(def.id, casingLayer);
+                group.on('add', () => { if (map && !map.hasLayer(casingLayer)) casingLayer.addTo(map); });
+                group.on('remove', () => { if (map && map.hasLayer(casingLayer)) map.removeLayer(casingLayer); });
+            }
+
+            if (def.supports_labels && window.registerViarioIndex) {
+                window.registerViarioIndex(def.id, 'restrito:' + def.file, data);
+            }
+        } else {
+            group = L.geoJSON(data, {
+                style: genericStyle(def),
+                onEachFeature: (feature, layer) => {
+                    layer.layerDef = def;
+                    const p = feature.properties || {};
+                    const areaTxt = p.area_km2 != null
+                        ? ` · ${Number(p.area_km2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} km²`
+                        : (p.area_m2 ? ` · ${Number(p.area_m2).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m² (${Number(p.area_ha || (p.area_m2 / 10000)).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha)` : '');
+                    layer.bindTooltip(`<i class="fa-solid fa-lock"></i> <b>${esc(featureName(p, def))}</b>${areaTxt}`, { sticky: true });
+                    setupFeatureInteractions(feature, layer, def);
+                }
+            });
+        }
+
+        layersMap[def.id] = group;
+        state.restrictedIds.add(def.id);
+        return group;
+    }
+
+    async function ensureRestrictedLayerLoaded(def, seq) {
+        if (!def) return null;
+        if (layersMap[def.id]) return layersMap[def.id];
+        if (state.restrictedLayerPromises.has(def.id)) {
+            return await state.restrictedLayerPromises.get(def.id);
+        }
+
+        const p = (async () => {
+            if (!def.file) return layersMap[def.id] || null;
+            if (!state.restrictedFilePromises.has(def.file)) {
+                const preferLocal = /^viario_rev_/i.test(def.file);
+                const fp = GeoAuth.fetchJSON(def.file, { preferLocal }).catch(err => {
+                    state.restrictedFilePromises.delete(def.file);
+                    throw err;
+                });
+                state.restrictedFilePromises.set(def.file, fp);
+            }
+            const data = await state.restrictedFilePromises.get(def.file);
+            if (seq !== state.restrictedLoadSeq || !GeoAuth.isStaff()) return null;
+            const group = buildRestrictedLayerFromData(def, data);
+            if (typeof fillLayerSelect === 'function') fillLayerSelect();
+            return group;
+        })().finally(() => {
+            state.restrictedLayerPromises.delete(def.id);
+        });
+
+        state.restrictedLayerPromises.set(def.id, p);
+        return await p;
+    }
+
     async function loadRestricted() {
-        unloadRestricted();
+        const seq = ++state.restrictedLoadSeq;
+        unloadRestricted(true);
         syncStaffSectionVisibility();
         if (!GeoAuth.isStaff()) return;
+
+        // Exibe estado visual imediato dentro da seção Servidores Internos enquanto o manifesto é lido
+        const unlockedContainer = $('staff-internal-groups');
+        if (unlockedContainer) {
+            unlockedContainer.innerHTML = `
+                <div class="staff-unlocked-wrapper">
+                    <div class="staff-section-banner">
+                        <div class="staff-section-banner-left">
+                            <i class="fa-solid fa-user-shield"></i>
+                            <div>
+                                <div class="staff-section-banner-title">Servidores Internos</div>
+                                <div class="staff-section-banner-sub">${esc(GeoAuth.email())}</div>
+                            </div>
+                        </div>
+                        <span class="badge-staff">ATIVO</span>
+                    </div>
+                    <div class="staff-review-notice">
+                        <i class="fa-solid fa-spinner fa-spin"></i>
+                        <span>Carregando projetos internos e camadas da Malha Viária Revisada...</span>
+                    </div>
+                </div>`;
+        }
+
         const allDefs = [];
+        let bucketDefs = [];
         let projectsMeta = null;
 
-        // 1. Camadas restritas (Projeto_Viario_REVISAO, Projeto_areas_irregulares e demais camadas internas)
+        // 1. Ler manifesto restrito (imediato via local + remoto em paralelo)
         try {
             const manifest = await fetchMergedRestrictedManifest();
+            if (seq !== state.restrictedLoadSeq || !GeoAuth.isStaff()) return;
             projectsMeta = manifest.projects;
-            const bucketDefs = (manifest.layers || []).map(d => Object.assign({}, d, { id: 'restrito_' + d.id }));
-            const fileCache = {};
-
-            for (const def of bucketDefs) {
-                try {
-                    if (!fileCache[def.file]) {
-                        fileCache[def.file] = await GeoAuth.fetchJSON(def.file);
-                    }
-                    const data = fileCache[def.file];
-                    let group;
-
-                    if (def.type === 'line') {
-                        const lineRenderer = window.viarioCanvasRenderer || L.canvas({ padding: 0.5, tolerance: 8 });
-                        group = L.geoJSON(data, {
-                            renderer: lineRenderer,
-                            filter: feature => feature && feature.geometry && (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString'),
-                            style: feature => (window.getLineFeatureStyle ? window.getLineFeatureStyle(feature, def) : genericStyle(def)),
-                            onEachFeature: (feature, layer) => {
-                                layer.layerDef = def;
-                                setupFeatureInteractions(feature, layer, def);
-                            }
-                        });
-
-                        // Contorno escuro (casing) abaixo das linhas revisadas para máximo contraste sobre satélite/ortofoto
-                        if (def.casing && window.viarioCasingRenderer) {
-                            const casingLayer = L.geoJSON(data, {
-                                renderer: window.viarioCasingRenderer,
-                                interactive: false,
-                                filter: feature => feature && feature.geometry && (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString'),
-                                style: feature => getCasingStyle(feature, def)
-                            });
-                            state.restrictedCasingLayers.set(def.id, casingLayer);
-                            group.on('add', () => { if (map && !map.hasLayer(casingLayer)) casingLayer.addTo(map); });
-                            group.on('remove', () => { if (map && map.hasLayer(casingLayer)) map.removeLayer(casingLayer); });
-                        }
-
-                        if (def.supports_labels && window.registerViarioIndex) {
-                            window.registerViarioIndex(def.id, 'restrito:' + def.file, data);
-                        }
-                    } else {
-                        group = L.geoJSON(data, {
-                            style: genericStyle(def),
-                            onEachFeature: (feature, layer) => {
-                                layer.layerDef = def;
-                                const p = feature.properties || {};
-                                const areaTxt = p.area_km2 != null
-                                    ? ` · ${Number(p.area_km2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} km²`
-                                    : (p.area_m2 ? ` · ${Number(p.area_m2).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m² (${Number(p.area_ha || (p.area_m2 / 10000)).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha)` : '');
-                                layer.bindTooltip(`<i class="fa-solid fa-lock"></i> <b>${esc(featureName(p, def))}</b>${areaTxt}`, { sticky: true });
-                                setupFeatureInteractions(feature, layer, def);
-                            }
-                        });
-                    }
-
-                    layersMap[def.id] = group;
-                    state.restrictedIds.add(def.id);
-                    allDefs.push(def);
-                } catch (e) { console.warn('Camada restrita ausente:', def.id, e); }
-            }
+            bucketDefs = (manifest.layers || []).map(d => Object.assign({}, d, { id: 'restrito_' + d.id }));
+            bucketDefs.forEach(def => {
+                state.restrictedDefsById.set(def.id, def);
+                allDefs.push(def);
+            });
         } catch (e) { console.warn('Erro ao ler manifesto restrito:', e); }
+
+        if (seq !== state.restrictedLoadSeq || !GeoAuth.isStaff()) return;
 
         // 2. Camada técnica interna automática para servidores (alocada no grupo REURB/Internas)
         const techDef = buildTechnicalCentroidsLayer();
         techDef.project = 'Projeto_areas_irregulares';
+        state.restrictedDefsById.set(techDef.id, techDef);
         allDefs.push(techDef);
 
-        if (!GeoAuth.isStaff()) {
-            unloadRestricted();
-            return;
-        }
-
+        // 3. Renderizar imediatamente os grupos e checkboxes na barra lateral (sem aguardar download dos 5,6 MB)
         buildRestrictedGroup(allDefs, projectsMeta);
+
         allDefs.forEach(def => {
             const cb = $('layer-' + def.id);
-            const g = layersMap[def.id];
-            if (cb && g) {
-                cb.addEventListener('change', () => {
-                    if (cb.checked) {
-                        g.addTo(map);
-                        if (def.type === 'line' && window.updateViarioLabels) window.updateViarioLabels();
-                    } else {
-                        map.removeLayer(g);
-                        if (def.type === 'line' && window.viarioLabelsEnabledMap) {
-                            window.viarioLabelsEnabledMap[def.id] = false;
-                            if (window.syncViarioLabelButtons) window.syncViarioLabelButtons();
-                            if (window.updateViarioLabels) window.updateViarioLabels();
+            if (!cb) return;
+
+            cb.addEventListener('change', async () => {
+                if (cb.checked) {
+                    let g = layersMap[def.id];
+                    if (!g && def.file) {
+                        toast(`Carregando "${def.title || def.id}"...`, 'info', 1800);
+                        try {
+                            g = await ensureRestrictedLayerLoaded(def, seq);
+                        } catch (err) {
+                            console.warn('Camada restrita ausente:', def.id, err);
+                            cb.checked = false;
+                            toast('Não foi possível carregar esta camada interna.', 'err');
+                            if (window.updateLayerCounters) window.updateLayerCounters();
+                            return;
                         }
                     }
-                    if (window.updateLayerCounters) window.updateLayerCounters();
-                });
-                if (def.visible_default) { cb.checked = true; g.addTo(map); }
+                    if (!g || !cb.checked || seq !== state.restrictedLoadSeq || !GeoAuth.isStaff()) return;
+                    g.addTo(map);
+                    if (def.type === 'line' && window.updateViarioLabels) window.updateViarioLabels();
+                } else {
+                    const g = layersMap[def.id];
+                    if (g) map.removeLayer(g);
+                    if (def.type === 'line' && window.viarioLabelsEnabledMap) {
+                        window.viarioLabelsEnabledMap[def.id] = false;
+                        if (window.syncViarioLabelButtons) window.syncViarioLabelButtons();
+                        if (window.updateViarioLabels) window.updateViarioLabels();
+                    }
+                }
+                if (window.updateLayerCounters) window.updateLayerCounters();
+            });
+
+            if (def.visible_default) {
+                cb.checked = true;
+                cb.dispatchEvent(new Event('change'));
             }
         });
+
         if (typeof fillLayerSelect === 'function') fillLayerSelect();
         if (window.updateLayerCounters) window.updateLayerCounters();
+
+        // 4. Pré-carregar em segundo plano (primeiro arquivos leves, depois arquivos maiores)
+        const lightDefs = bucketDefs.filter(d => !/infraestrutura|eixos_base/i.test(d.file || ''));
+        const heavyDefs = bucketDefs.filter(d => /infraestrutura|eixos_base/i.test(d.file || ''));
+        Promise.allSettled(lightDefs.map(d => ensureRestrictedLayerLoaded(d, seq).catch(e => console.warn('Camada restrita ausente:', d.id, e))));
+        setTimeout(() => {
+            if (seq === state.restrictedLoadSeq && GeoAuth.isStaff()) {
+                Promise.allSettled(heavyDefs.map(d => ensureRestrictedLayerLoaded(d, seq).catch(e => console.warn('Camada restrita ausente:', d.id, e))));
+            }
+        }, 800);
     }
 
-    function unloadRestricted() {
+    function unloadRestricted(keepSeq) {
+        if (!keepSeq) state.restrictedLoadSeq++;
         state.restrictedCasingLayers.forEach(cl => {
             if (cl && map && map.hasLayer(cl)) map.removeLayer(cl);
             if (cl && cl.clearLayers) cl.clearLayers();
@@ -3544,6 +3661,9 @@ const GeoTools = (() => {
         });
         if (typeof activeHighlight !== 'undefined' && activeHighlight && activeHighlight.layerDef && state.restrictedIds.has(activeHighlight.layerDef.id)) activeHighlight = null;
         state.restrictedIds.clear();
+        state.restrictedDefsById.clear();
+        state.restrictedFilePromises.clear();
+        state.restrictedLayerPromises.clear();
         if (state.restrictedGroupEl) { state.restrictedGroupEl.remove(); state.restrictedGroupEl = null; }
         const unlockedContainer = $('staff-internal-groups');
         if (unlockedContainer) unlockedContainer.innerHTML = '';
@@ -3565,7 +3685,8 @@ const GeoTools = (() => {
     function onAuthChange(isStaff) {
         if (isStaff) {
             toast(`Modo Servidor ativado (${GeoAuth.email()}). Dados técnicos e camadas internas liberados.`, 'ok', 4500);
-            setTimeout(loadRestricted, 400);
+            syncStaffSectionVisibility();
+            loadRestricted();
             if (state.lastDetail) {
                 displayFeatureDetails(state.lastDetail.feature, state.lastDetail.layerDef, state.lastDetail.latlng);
             }

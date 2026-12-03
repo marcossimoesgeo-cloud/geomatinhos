@@ -431,6 +431,15 @@ function setupUIEvents() {
             const contentId = header.getAttribute('data-toggle');
             const content = document.getElementById(contentId);
             const icon = header.querySelector('.toggle-icon');
+            const keepOpen = content && (
+                contentId === 'group-restrito-viario' ||
+                !!content.querySelector('input[type="checkbox"]:checked')
+            );
+            if (keepOpen) {
+                content.style.display = 'block';
+                if (icon) icon.className = 'fa-solid fa-chevron-down toggle-icon';
+                return;
+            }
             if (content) content.style.display = 'none';
             if (icon) icon.className = 'fa-solid fa-chevron-right toggle-icon';
         });
