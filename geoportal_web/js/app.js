@@ -1765,6 +1765,9 @@ function resetLayerStyle(l) {
 
     if (def.type === 'line') {
         l.setStyle(getLineFeatureStyle(l.feature, def));
+    } else if (def.type !== 'line' && Array.isArray(def.categories) && def.categories.length && typeof window.getRestrictedPolygonStyle === 'function') {
+        // Camadas restritas poligonais categorizadas (ex.: Zoneamento Revisão R02) — restaura a cor da zona
+        l.setStyle(window.getRestrictedPolygonStyle(l.feature, def));
     } else if (def.id === 'zoneamento_corrigido') {
         l.setStyle(getZoneFeatureStyle(l.feature));
     } else if (def.id === 'area_de_preservacao') {
@@ -1810,7 +1813,7 @@ function resetLayerStyle(l) {
             dashArray: def.dashArray || null,
             fill: def.fill,
             fillColor: def.fillColor || def.color,
-            fillOpacity: def.fillOpacity || 0.4
+            fillOpacity: def.fillOpacity != null ? def.fillOpacity : 0.4
         });
     }
 }
@@ -1888,13 +1891,22 @@ function displayFeatureDetails(feature, layerDef, latlng) {
     let badgeBg = layerDef.color || '#0d3b66';
     let zoneDesc = "";
 
-    if (layerDef.id === 'zoneamento_corrigido') {
+    if (layerDef.id === 'zoneamento_corrigido' || layerDef.is_zoneamento) {
         const zName = props.Layer || 'Zoneamento';
         const zCfg = ZONE_CONFIG[zName];
+        const zCat = (layerDef.is_zoneamento && Array.isArray(layerDef.categories))
+            ? layerDef.categories.find(c => c.value === zName)
+            : null;
         title = zName;
-        badgeText = zCfg ? zCfg.badge : 'Zona';
-        badgeBg = zCfg ? zCfg.color : '#72075e';
-        zoneDesc = zCfg ? zCfg.desc : '';
+        badgeText = zCfg ? zCfg.badge : (props.sigla || 'Zona');
+        badgeBg = (zCat && zCat.color) || (zCfg ? zCfg.color : '#72075e');
+        // Garante contraste do selo para cores muito claras (MPU, ZEIS 2, ZEIS 1)
+        if (/^#(fffaf5|fff2f7|dad2bc|f4d306|f6bd60)$/i.test(badgeBg)) badgeBg = '#475569';
+        zoneDesc = zCfg ? zCfg.desc : (props.zona_descricao || '');
+        if (layerDef.is_zoneamento) {
+            const mz = props.macrozona ? ` &bull; Macrozona: <b>${props.macrozona}</b>` : '';
+            zoneDesc = `<b>Proposta de Revisão R02 (em análise técnica)</b>${mz}${zoneDesc ? '<br>' + zoneDesc : ''}`;
+        }
     } else if (layerDef.id === 'limite_bairros_ipm' || layerDef.id === 'restrito_viario_rev_bairros_saneada') {
         title = props.bairro || props.Layer || 'Bairro';
         badgeText = layerDef.id === 'restrito_viario_rev_bairros_saneada' ? 'Bairro (Base Saneada)' : 'Bairro / Balneário';

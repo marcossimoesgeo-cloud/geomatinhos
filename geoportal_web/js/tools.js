@@ -4790,6 +4790,8 @@ const GeoTools = (() => {
         };
     }
 
+    window.getRestrictedPolygonStyle = getRestrictedPolygonStyle;
+
     window.refreshRestrictedZoningStyle = function () {
         state.restrictedDefsById.forEach((def, id) => {
             if (def && def.is_zoneamento && layersMap[id] && layersMap[id].setStyle) {
