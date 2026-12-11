@@ -135,6 +135,21 @@
 }
 .lot-vertex-pin:hover { transform: scale(1.18); background: #0369a1; }
 .lot-dim-wrap { background: none !important; border: none !important; }
+.lot-title-wrap { background: none !important; border: none !important; }
+.lot-title-pill {
+    display: inline-block;
+    background: rgba(255, 255, 255, 0.94);
+    border: 1.5px solid #0284c7;
+    border-radius: 5px;
+    padding: 2px 7px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    color: #0f172a;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+}
 .lot-dim-wrap,
 .lot-dim-label {
     display: none !important;
@@ -740,7 +755,108 @@ body.print-preview-mode #map:active {
 }
 .pf-legend.pf-leg-bl { left: 10px; bottom: 10px; }
 .pf-legend.pf-leg-br { right: 10px; bottom: 180px; }
+.pf-legend.pf-leg-br.pf-leg-br-low { bottom: 10px; }
 .pf-legend.pf-leg-tl { left: 10px; top: 10px; }
+
+/* Quadro Técnico de Matrículas / Áreas / Vértices no Croqui */
+.pf-lots-box {
+    position: absolute;
+    left: 10px;
+    width: 248px;
+    max-width: 44%;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1.5px solid #0d3b66;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 0.66rem;
+    color: #0f172a;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    z-index: 6;
+}
+.pf-lots-box.pf-lots-tl { top: 10px; }
+.pf-lots-box.pf-lots-bl { bottom: 10px; }
+.pf-lots-box-title {
+    font-size: 0.69rem;
+    font-weight: 800;
+    color: #0d3b66;
+    border-bottom: 1px solid #cbd5e1;
+    padding-bottom: 2px;
+    margin-bottom: 4px;
+}
+.pf-lot-sum-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 2px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.pf-lot-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+}
+.pf-vtable {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 4px;
+    font-family: Consolas, monospace;
+    font-size: 0.61rem;
+}
+.pf-vtable th {
+    background: #f1f5f9;
+    color: #0d3b66;
+    font-weight: 800;
+    text-align: left;
+    padding: 2px 3px;
+    border-bottom: 1px solid #cbd5e1;
+}
+.pf-vtable td {
+    padding: 1.5px 3px;
+    border-top: 1px solid #e2e8f0;
+    white-space: nowrap;
+}
+
+/* Escala Gráfica Métrica no Centro Inferior do Croqui */
+.pf-scalebar {
+    position: absolute;
+    left: 50%;
+    bottom: 8px;
+    transform: translateX(-50%);
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #0d3b66;
+    border-radius: 4px;
+    padding: 2px 7px 4px;
+    z-index: 5;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+.pf-scalebar-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.6rem;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.1;
+    margin-bottom: 2px;
+}
+.pf-scalebar-bar {
+    display: flex;
+    height: 5px;
+    border: 1px solid #0d3b66;
+    box-sizing: border-box;
+}
+.pf-scalebar-bar i {
+    display: block;
+    height: 100%;
+}
+
+#print-raster-sheet {
+    display: none;
+}
 
 /* Mini mapa de referência de localização (canto inferior direito) */
 .pf-minimap {
@@ -1023,6 +1139,33 @@ body.print-layout #map {
         z-index: 50000 !important;
         background: transparent !important;
     }
+
+    /* Quando a folha master de alta resolução (300 DPI) está pronta, imprime 1:1 sem qualquer deslocamento de SVG/Leaflet */
+    body.print-raster-ready .main-wrapper,
+    body.print-raster-ready #map,
+    body.print-raster-ready #print-frame {
+        display: none !important;
+    }
+    body.print-raster-ready #print-raster-sheet {
+        display: flex !important;
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        align-items: center !important;
+        justify-content: center !important;
+        background: #ffffff !important;
+        z-index: 200000 !important;
+    }
+    body.print-raster-ready #print-raster-img {
+        width: 100% !important;
+        height: 100% !important;
+        max-width: 100% !important;
+        max-height: 100% !important;
+        object-fit: contain !important;
+        display: block !important;
     }
 }
 

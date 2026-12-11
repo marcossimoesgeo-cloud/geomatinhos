@@ -128,8 +128,8 @@ const GeoTools = (() => {
 
     const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(3) + ' km' : m.toFixed(2) + ' m';
     const fmtArea = a => a >= 10000 
-        ? `${(a / 10000).toFixed(4)} ha (${a.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} m²)` 
-        : `${a.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} m²`;
+        ? `${(a / 10000).toFixed(4)} ha (${a.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m²)` 
+        : `${a.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m²`;
 
     function calcPerimeter(geometry) {
         if (!geometry || !geometry.coordinates) return 0;
@@ -653,6 +653,9 @@ const GeoTools = (() => {
 
             <!-- MODO VÉRTICES / LOTE -->
             <div id="co-lot-box">
+                <div class="tp-row" style="margin-bottom:6px;">
+                    <input type="text" id="co-lot-name" class="tp-input" placeholder="Identificação (opcional) — ex.: Matrícula 12.345 / Lote 02">
+                </div>
                 <div style="display:flex; justify-content:space-between; align-items:center; margin:4px 0 6px;">
                     <span class="tp-hint" style="margin:0;">Vértices do lote (em ordem do perímetro):</span>
                     <button type="button" class="co-paste-btn" id="co-toggle-paste" title="Colar memorial descritivo ou lista de coordenadas">
@@ -761,6 +764,7 @@ const GeoTools = (() => {
                 if ($(`co-v${i}-a`)) $(`co-v${i}-a`).value = '';
                 if ($(`co-v${i}-b`)) $(`co-v${i}-b`).value = '';
             }
+            if ($('co-lot-name')) $('co-lot-name').value = '';
             clearCoordLot();
         });
 
@@ -999,11 +1003,32 @@ const GeoTools = (() => {
             m.on('click', () => copyText(`${c.e.toFixed(2)}, ${c.n.toFixed(2)}`));
         });
 
-        // Enquadrar o lote no mapa
-        map.fitBounds(poly.getBounds(), { padding: [55, 55], maxZoom: 19 });
+        // Enquadrar o lote no mapa (incluindo matrículas salvas próximas para comparação imediata)
+        const lotBounds = poly.getBounds();
+        const fitB = L.latLngBounds(lotBounds.getSouthWest(), lotBounds.getNorthEast());
+        const center = lotBounds.getCenter();
+        (state.savedCoordLots || []).forEach(it => {
+            if (it.visible && it.bounds && it.bounds.isValid && it.bounds.isValid()) {
+                if (center.distanceTo(it.bounds.getCenter()) <= 5000) {
+                    fitB.extend(it.bounds);
+                }
+            }
+        });
+        map.fitBounds(fitB, { padding: [60, 60], maxZoom: 19 });
+
+        const customName = ($('co-lot-name') && $('co-lot-name').value.trim()) || '';
+        const centLat = coords.reduce((s, c) => s + c.lat, 0) / nVerts;
+        const centLng = coords.reduce((s, c) => s + c.lng, 0) / nVerts;
+        if (customName) {
+            const titleIcon = L.divIcon({
+                className: 'lot-title-wrap',
+                html: `<span class="lot-title-pill" style="border-color:#0284c7;color:#0369a1;">${esc(customName)}</span>`,
+                iconSize: [0, 0]
+            });
+            L.marker([centLat, centLng], { icon: titleIcon, interactive: false, zIndexOffset: 2100 }).addTo(state.coordLotGroup);
+        }
 
         // Identificação cadastral de loteamentos/zoneamento no centro do lote
-        const center = poly.getBounds().getCenter();
         const cadMatches = identifyLotCadastre(center);
         let cadHtml = '';
         if (cadMatches.length) {
@@ -1012,21 +1037,25 @@ const GeoTools = (() => {
         }
 
         state.lastLocatedLot = {
+            customName,
             coords: coords.map(c => ({ ...c })),
             pts: pts.slice(),
             area,
             perimeter,
             sides: sides.map(s => ({ ...s })),
-            cadHtml
+            cadHtml,
+            bounds: lotBounds,
+            centroid: L.latLng(centLat, centLng)
         };
 
         // Tabela de verificação das N coordenadas
         const out = $('co-out');
         if (out) {
+            const headTitle = customName ? `${esc(customName)} (${nVerts} Vértices)` : `Lote Localizado (${nVerts} Vértices)`;
             out.innerHTML = `
                 <div class="co-lot-card">
                     <div class="co-lot-head">
-                        <i class="fa-solid fa-draw-polygon"></i> <b>Lote Localizado (${nVerts} Vértices)</b>
+                        <i class="fa-solid fa-draw-polygon"></i> <b>${headTitle}</b>
                     </div>
                     <div class="co-lot-metrics">
                         <div><span>Área:</span> <b>${fmtArea(area)}</b></div>
@@ -1053,23 +1082,27 @@ const GeoTools = (() => {
                             </tbody>
                         </table>
                     </div>
-                    <div class="tp-row" style="margin-top:8px; margin-bottom:6px;">
+                    <div class="tp-row two" style="margin-top:8px; margin-bottom:6px;">
                         <button type="button" class="tp-btn ${state.showLotDims ? 'active' : ''}" id="co-card-toggle-dims" title="Ativar ou ocultar as medidas lineares no polígono desenhado na tela">
-                            <i class="fa-solid ${state.showLotDims ? 'fa-eye-slash' : 'fa-ruler-combined'}"></i> ${state.showLotDims ? 'Ocultar Medidas na Tela' : 'Mostrar Medidas na Tela'}
+                            <i class="fa-solid ${state.showLotDims ? 'fa-eye-slash' : 'fa-ruler-combined'}"></i> ${state.showLotDims ? 'Ocultar Medidas' : 'Mostrar Medidas'}
+                        </button>
+                        <button type="button" class="tp-btn" id="co-open-print" style="background:#0f766e;color:#fff;border-color:#0f766e;" title="Abrir o Croqui de Impressão / PDF enquadrando os lotes">
+                            <i class="fa-solid fa-print"></i> Gerar Croqui
                         </button>
                     </div>
                     <div class="tp-row three" style="margin-top:0; margin-bottom:0;">
                         <button type="button" class="tp-btn" id="co-copy-lot" title="Copiar memorial/tabela de vértices"><i class="fa-regular fa-copy"></i> Copiar</button>
-                        <button type="button" class="tp-btn primary" id="co-save-lot" title="Salvar este lote e seus vértices no mapa para gerar outro e comparar"><i class="fa-solid fa-floppy-disk"></i> Salvar</button>
+                        <button type="button" class="tp-btn primary" id="co-save-lot" title="Salvar esta matrícula/lote no mapa para adicionar outra e comparar no croqui"><i class="fa-solid fa-floppy-disk"></i> Salvar Lote</button>
                         <button type="button" class="tp-btn danger" id="co-clear-lot" title="Limpar visualização atual"><i class="fa-solid fa-trash-can"></i> Limpar</button>
                     </div>
                 </div>`;
 
             $('co-card-toggle-dims').addEventListener('click', toggleLotDimensions);
+            $('co-open-print').addEventListener('click', openCroquiForLots);
             $('co-copy-lot').addEventListener('click', () => {
                 const header = ['Vertice', 'UTM_E_22S', 'UTM_N_22S', 'Latitude', 'Longitude', 'Lado_Comprimento'];
                 const lines = coords.map((c, i) => [`V${c.v}`, c.e.toFixed(2), c.n.toFixed(2), c.lat.toFixed(6), c.lng.toFixed(6), `${fmtDist(sides[i].d)}`]);
-                const text = `LOTE LOCALIZADO (${nVerts} VÉRTICES) - GEOPORTAL DE MATINHOS\nÁrea: ${fmtArea(area)} | Perímetro: ${fmtDist(perimeter)}\n\n` + [header.join('\t')].concat(lines.map(x => x.join('\t'))).join('\n');
+                const text = `${customName || 'LOTE LOCALIZADO'} (${nVerts} VÉRTICES) - GEOPORTAL DE MATINHOS\nÁrea: ${fmtArea(area)} | Perímetro: ${fmtDist(perimeter)}\n\n` + [header.join('\t')].concat(lines.map(x => x.join('\t'))).join('\n');
                 copyText(text);
             });
 
@@ -1078,7 +1111,23 @@ const GeoTools = (() => {
         }
 
         renderSavedCoordLots();
+        if (state.printPreview) refreshPrintFrameContent();
         toast(`Lote localizado com sucesso! ${nVerts} vértices destacados no mapa.`, 'ok', 2600);
+    }
+
+    function openCroquiForLots() {
+        const names = [];
+        (state.savedCoordLots || []).forEach(it => { if (it.visible && it.name) names.push(it.name); });
+        if (state.lastLocatedLot) names.push(state.lastLocatedLot.customName || 'Lote Localizado');
+        else if (state.lastLocatedPoint) names.push('Ponto Localizado');
+
+        fitAllCroquiFeatures(false);
+        if (state.panel !== 'print') togglePanel('print');
+        if (names.length && $('pr-sub') && !$('pr-sub').value.trim()) {
+            $('pr-sub').value = names.join(' · ');
+        }
+        fitAllCroquiFeatures(false);
+        refreshPrintFrameContent();
     }
 
     function saveCurrentCoordLot() {
@@ -1091,7 +1140,8 @@ const GeoTools = (() => {
         const seq = state.savedCoordSeq++;
         const color = SAVED_LOT_COLORS[(seq - 1) % SAVED_LOT_COLORS.length];
         const nVerts = data.coords.length;
-        const lotName = `Lote #${seq} (${nVerts}V)`;
+        const typedNow = ($('co-lot-name') && $('co-lot-name').value.trim()) || '';
+        const lotName = typedNow || data.customName || `Matrícula / Lote #${seq} (${nVerts}V)`;
 
         const itemGroup = new L.FeatureGroup().addTo(state.savedCoordLotsGroup);
 
@@ -1102,6 +1152,15 @@ const GeoTools = (() => {
             fillOpacity: 0.24
         }).addTo(itemGroup);
         poly.bindTooltip(`<b>${esc(lotName)}</b><br>Área: ${fmtArea(data.area)} · Perímetro: ${fmtDist(data.perimeter)}`, { sticky: true });
+
+        const centLat = data.coords.reduce((s, c) => s + c.lat, 0) / nVerts;
+        const centLng = data.coords.reduce((s, c) => s + c.lng, 0) / nVerts;
+        const titleIcon = L.divIcon({
+            className: 'lot-title-wrap',
+            html: `<span class="lot-title-pill" style="border-color:${color};color:${color};">${esc(lotName)}</span>`,
+            iconSize: [0, 0]
+        });
+        L.marker([centLat, centLng], { icon: titleIcon, interactive: false, zIndexOffset: 2050 }).addTo(itemGroup);
 
         for (let i = 0; i < nVerts; i++) {
             const next = (i + 1) % nVerts;
@@ -1144,18 +1203,36 @@ const GeoTools = (() => {
             cadHtml: data.cadHtml,
             group: itemGroup,
             bounds: poly.getBounds(),
+            centroid: L.latLng(centLat, centLng),
             visible: true,
             expanded: false
         });
 
-        const drawnCopy = L.polygon(data.pts, { color, weight: 3, fillColor: color, fillOpacity: 0.2 });
-        registerDrawnLayer(drawnCopy, lotName);
-
         state.coordLotGroup.clearLayers();
         state.lastLocatedLot = null;
 
+        const nRows = state.coordVertexCount || 4;
+        for (let i = 1; i <= nRows; i++) {
+            if ($(`co-v${i}-a`)) $(`co-v${i}-a`).value = '';
+            if ($(`co-v${i}-b`)) $(`co-v${i}-b`).value = '';
+        }
+        if ($('co-lot-name')) $('co-lot-name').value = '';
+        const out = $('co-out');
+        if (out) {
+            out.innerHTML = `<div style="color:#15803d;font-weight:700;"><i class="fa-solid fa-circle-check"></i> ${esc(lotName)} salvo no mapa!</div><div class="tp-hint" style="margin:4px 0 0;">Insira os vértices da próxima matrícula/lote acima ou clique em <b>Croqui</b> abaixo para imprimir/salvar.</div>`;
+        }
+
+        if (state.savedCoordLots.filter(x => x.visible).length >= 2) {
+            const allB = L.latLngBounds([]);
+            state.savedCoordLots.forEach(it => {
+                if (it.visible && it.bounds && it.bounds.isValid && it.bounds.isValid()) allB.extend(it.bounds);
+            });
+            if (allB.isValid()) map.fitBounds(allB, { padding: [65, 65], maxZoom: 19 });
+        }
+
         renderSavedCoordLots();
-        toast(`${lotName} salvo no mapa! Você já pode inserir outro lote/vértices para comparar.`, 'ok', 3200);
+        if (state.printPreview) refreshPrintFrameContent();
+        toast(`${lotName} salvo no mapa! Você já pode inserir outra matrícula/lote ou gerar o croqui.`, 'ok', 3200);
     }
 
     function saveCurrentCoordPoint() {
@@ -1256,10 +1333,11 @@ const GeoTools = (() => {
         wrap.innerHTML = `
             <div class="co-saved-wrap">
                 <div class="co-saved-header">
-                    <span><i class="fa-solid fa-layer-group"></i> Vértices / Lotes Salvos (${list.length})</span>
+                    <span><i class="fa-solid fa-layer-group"></i> Matrículas / Lotes Salvos (${list.length})</span>
                     <div class="co-saved-actions">
+                        <button type="button" class="co-mini-btn" id="co-saved-to-print" style="background:#0f766e;color:#fff;border-color:#0f766e;" title="Abrir Croqui de Impressão / PDF com todas as matrículas visíveis"><i class="fa-solid fa-print"></i> Croqui</button>
                         <button type="button" class="co-mini-btn" id="co-fit-all-saved" title="Enquadrar todos os lotes/vértices salvos no mapa"><i class="fa-solid fa-expand"></i> Ver Todos</button>
-                        <button type="button" class="co-mini-btn danger" id="co-clear-all-saved" title="Remover todos os salvos"><i class="fa-solid fa-trash"></i> Limpar</button>
+                        <button type="button" class="co-mini-btn danger" id="co-clear-all-saved" title="Remover todos os salvos"><i class="fa-solid fa-trash"></i></button>
                     </div>
                 </div>
                 ${compareBanner}
@@ -1326,6 +1404,8 @@ const GeoTools = (() => {
                     }).join('')}
                 </div>
             </div>`;
+
+        $('co-saved-to-print').addEventListener('click', openCroquiForLots);
 
         $('co-fit-all-saved').addEventListener('click', () => {
             const bounds = L.latLngBounds([]);
@@ -1788,6 +1868,17 @@ const GeoTools = (() => {
                 if (l instanceof L.Circle || l._isText) return;
                 testFeatureLayer(l);
             });
+        }
+
+        // 4. Matrículas / lotes salvos e lote ativo (Buscar Coordenadas)
+        if (state.savedCoordLots && state.savedCoordLots.length) {
+            state.savedCoordLots.forEach(it => {
+                if (!it.visible || !it.pts || !it.pts.length) return;
+                testRing(it.pts, it.type === 'lot');
+            });
+        }
+        if (state.lastLocatedLot && state.lastLocatedLot.pts && state.lastLocatedLot.pts.length) {
+            testRing(state.lastLocatedLot.pts, true);
         }
 
         if (bestV && bestVd <= (isStart ? tol + 5 : tol)) {
@@ -2369,6 +2460,7 @@ const GeoTools = (() => {
     }
 
     function registerDrawnLayer(layer, defaultTypeLabel) {
+        ensureDrawnGroup();
         const labelInput = $('draw-label-input');
         const userNote = labelInput ? labelInput.value.trim() : '';
         const id = state.drawSeq++;
@@ -2596,31 +2688,140 @@ const GeoTools = (() => {
         return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xml(name)}</name>${pm}</Document></kml>`;
     }
 
-    function exportPNG() {
-        if (typeof html2canvas !== 'function') { toast('Biblioteca de captura não carregada.', 'err'); return; }
-        toast('Gerando imagem PNG...', 'info', 1800);
-        html2canvas($('map'), { useCORS: true, logging: false, ignoreElements: el => el.classList && (el.classList.contains('leaflet-control-container')) })
-            .then(c => c.toBlob(b => {
-                const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'mapa_matinhos.png';
-                document.body.appendChild(a); a.click(); a.remove();
-                toast('PNG exportado com sucesso!', 'ok', 4000);
-            }))
-            .catch(() => toast('Não foi possível gerar o PNG com este mapa base. Use Imprimir Mapa > Salvar como PDF.', 'err', 5000));
+    async function exportPNG() {
+        if (!window.map) return;
+        toast('Gerando imagem PNG de alta nitidez...', 'info', 1800);
+        try {
+            map.stop();
+            await waitForMapTilesSettled(500);
+            const mapEl = map.getContainer();
+            const rect = mapEl.getBoundingClientRect();
+            const w = Math.max(1, Math.round(rect.width));
+            const h = Math.max(1, Math.round(rect.height));
+            const scale = 2;
+            const bmpMap = await preloadUncleanTileBitmaps(rect);
+            const canvas = document.createElement('canvas');
+            canvas.width = w * scale;
+            canvas.height = h * scale;
+            const ctx = canvas.getContext('2d');
+            ctx.scale(scale, scale);
+            renderMapAreaToCanvas(ctx, rect, w, h, bmpMap, !!state.showLotDims);
+            canvas.toBlob(b => {
+                if (!b) { toast('Falha ao codificar imagem PNG.', 'err'); return; }
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(b);
+                a.download = `mapa_matinhos_${new Date().toISOString().slice(0, 10)}.png`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+                toast('PNG exportado com sucesso!', 'ok', 3500);
+            }, 'image/png');
+        } catch (err) {
+            console.error('Erro ao exportar PNG:', err);
+            toast('Não foi possível gerar o PNG.', 'err', 4000);
+        }
     }
 
-    /* ---------- LAYOUT DE IMPRESSÃO INTERATIVO (CROQUI COM ENQUADRAMENTO MÓVEL) ---------- */
+    /* ---------- LAYOUT DE IMPRESSÃO INTERATIVO (CROQUI COM ENQUADRAMENTO MÓVEL E COMPOSITOR 1:1) ---------- */
+    function collectCroquiLots() {
+        const list = [];
+        (state.savedCoordLots || []).forEach(it => {
+            if (!it || !it.visible) return;
+            list.push({
+                type: it.type || 'lot',
+                name: it.name || (it.type === 'point' ? `Vértice P${it.seq}` : `Lote #${it.seq}`),
+                color: it.color || '#10b981',
+                coords: it.coords || [],
+                pts: it.pts || [],
+                area: it.area || 0,
+                perimeter: it.perimeter || 0,
+                sides: it.sides || [],
+                centroid: it.centroid || null
+            });
+        });
+        if (state.lastLocatedLot && state.coordLotGroup && state.coordLotGroup.getLayers().length) {
+            const d = state.lastLocatedLot;
+            list.push({
+                type: 'lot',
+                name: d.customName || 'Lote Localizado',
+                color: '#0284c7',
+                coords: d.coords || [],
+                pts: d.pts || [],
+                area: d.area || 0,
+                perimeter: d.perimeter || 0,
+                sides: d.sides || [],
+                centroid: d.centroid || null
+            });
+        } else if (state.lastLocatedPoint && state.coordLotGroup && state.coordLotGroup.getLayers().length) {
+            const pt = state.lastLocatedPoint;
+            list.push({
+                type: 'point',
+                name: 'Ponto Localizado',
+                color: '#0284c7',
+                coords: [{ v: 1, e: pt.e, n: pt.n, lat: pt.lat, lng: pt.lng, ll: pt.ll }],
+                pts: [pt.ll],
+                area: 0,
+                perimeter: 0,
+                sides: []
+            });
+        }
+        return list;
+    }
+
+    function fitAllCroquiFeatures(notify) {
+        if (!window.map) return false;
+        const bounds = L.latLngBounds([]);
+        collectCroquiLots().forEach(it => {
+            (it.pts || []).forEach(ll => { if (ll) bounds.extend(ll); });
+        });
+        (state.drawnList || []).forEach(l => {
+            if (l.getBounds) {
+                try { const b = l.getBounds(); if (b && b.isValid()) bounds.extend(b); } catch (_) {}
+            } else if (l.getLatLng) {
+                bounds.extend(l.getLatLng());
+            }
+        });
+        if (state.extractGroup && state.extractGroup.getLayers) {
+            const ls = state.extractGroup.getLayers();
+            if (ls.length && ls.length <= 800) {
+                ls.forEach(l => { if (l.getLatLng) bounds.extend(l.getLatLng()); });
+            }
+        }
+        if (!bounds.isValid()) {
+            if (notify) toast('Nenhuma matrícula, lote ou desenho ativo para enquadrar.', 'info', 2200);
+            return false;
+        }
+        const showMini = !$('pr-show-minimap') || $('pr-show-minimap').checked;
+        const showLeg = !$('pr-legend') || $('pr-legend').checked;
+        const showVT = !$('pr-show-vtable') || $('pr-show-vtable').checked;
+        const leftPad = (state.printPreview && (showLeg || showVT)) ? 265 : 70;
+        const rightPad = (state.printPreview && showMini) ? 195 : 70;
+        map.fitBounds(bounds, {
+            paddingTopLeft: state.printPreview ? [leftPad, 75] : [60, 60],
+            paddingBottomRight: state.printPreview ? [rightPad, 80] : [60, 60],
+            maxZoom: 20,
+            animate: false
+        });
+        const c = map.getCenter();
+        state.printLock = { center: L.latLng(c.lat, c.lng), zoom: map.getZoom() };
+        updateLivePrintMetrics();
+        if (notify) toast('Matrículas e desenhos enquadrados no croqui!', 'ok', 1800);
+        return true;
+    }
+
     function buildPrintPanel(body) {
         body.innerHTML = `
             <div class="pr-guide-banner">
                 <i class="fa-solid fa-arrows-up-down-left-right"></i>
                 <div>
-                    <b>Enquadramento Interativo Ativo:</b><br>
-                    Arraste o mapa diretamente dentro da folha ao lado (ou use as setas abaixo) para posicionar a imagem ideal para impressão.
+                    <b>Enquadramento Interativo 1:1:</b><br>
+                    Arraste o mapa na folha ao lado para ajustar. Polígonos, vértices, cotas e ortofoto são salvos sem qualquer deslocamento.
                 </div>
             </div>
             <div class="tp-sub" style="margin-top:4px;"><i class="fa-solid fa-heading"></i> 1. Identificação do Croqui</div>
             <div class="tp-row"><input type="text" id="pr-title" class="tp-input" value="Geoportal de Matinhos" placeholder="Título do croqui / mapa"></div>
-            <div class="tp-row"><input type="text" id="pr-sub" class="tp-input" placeholder="Subtítulo, lote, inscrição ou observação (opcional)"></div>
+            <div class="tp-row"><input type="text" id="pr-sub" class="tp-input" placeholder="Subtítulo, matrícula(s), inscrição ou observação"></div>
 
             <div class="tp-sub"><i class="fa-solid fa-file-lines"></i> 2. Formato da Folha</div>
             <div class="tp-row two">
@@ -2656,8 +2857,13 @@ const GeoTools = (() => {
                     </div>
                 </div>
             </div>
+            <div class="tp-row" style="margin-top:-2px;margin-bottom:6px;">
+                <button type="button" class="tp-btn" id="pr-fit-lots" title="Centralizar e enquadrar automaticamente todas as matrículas/lotes e desenhos no croqui">
+                    <i class="fa-solid fa-expand"></i> Enquadrar Matrículas / Desenhos
+                </button>
+            </div>
 
-            <div class="tp-sub"><i class="fa-solid fa-list"></i> 4. Legenda no Croqui</div>
+            <div class="tp-sub"><i class="fa-solid fa-list"></i> 4. Elementos Cartográficos do Croqui</div>
             <div class="tp-row two" style="align-items:center;">
                 <label class="tp-check" style="margin:0;"><input type="checkbox" id="pr-legend" checked> Exibir legenda</label>
                 <select id="pr-legend-pos" class="tp-input" title="Posição da legenda no croqui">
@@ -2666,23 +2872,37 @@ const GeoTools = (() => {
                     <option value="tl">Canto Sup. Esquerdo</option>
                 </select>
             </div>
+            <label class="tp-check"><input type="checkbox" id="pr-show-dims" ${state.showLotDims ? 'checked' : ''}> Exibir medidas dos lados dos lotes (m)</label>
+            <label class="tp-check"><input type="checkbox" id="pr-show-vtable" checked> Incluir quadro técnico de áreas / vértices</label>
+            <label class="tp-check"><input type="checkbox" id="pr-show-minimap" checked> Exibir mini-mapa de localização</label>
 
             <div class="tp-row" style="margin-top:10px; display:flex; flex-direction:column; gap:6px;">
                 <button type="button" class="tp-btn primary" id="pr-go" style="padding:10px;font-size:0.84rem;">
                     <i class="fa-solid fa-print"></i> Imprimir / Salvar como PDF
                 </button>
-                <button type="button" class="tp-btn" id="pr-dl-img" style="padding:8px;font-size:0.78rem;background:#00796b;color:#fff;border:none;" title="Baixar imagem direta em PNG">
+                <button type="button" class="tp-btn" id="pr-dl-img" style="padding:8px;font-size:0.78rem;background:#00796b;color:#fff;border:none;" title="Baixar imagem direta em PNG de alta resolução">
                     <i class="fa-solid fa-file-image"></i> Baixar Imagem do Croqui (PNG)
                 </button>
             </div>
-            <p class="tp-hint">O croqui impresso respeitará exatamente o enquadramento posicionado na folha ao lado, incluindo o símbolo oficial da Secretaria Municipal de Urbanismo e Planejamento Urbano no topo direito.</p>`;
+            <p class="tp-hint">O croqui salvo em PDF ou PNG preserva com precisão absoluta a posição dos vértices, polígonos das matrículas, camadas ativas e ortofoto.</p>`;
 
         $('pr-go').addEventListener('click', doPrint);
         $('pr-dl-img') && $('pr-dl-img').addEventListener('click', downloadCroquiImage);
+        $('pr-fit-lots').addEventListener('click', () => {
+            fitAllCroquiFeatures(true);
+            refreshPrintFrameContent();
+        });
         $('pr-title').addEventListener('input', refreshPrintFrameContent);
         $('pr-sub').addEventListener('input', refreshPrintFrameContent);
         $('pr-legend').addEventListener('change', refreshPrintFrameContent);
         $('pr-legend-pos').addEventListener('change', refreshPrintFrameContent);
+        $('pr-show-dims').addEventListener('change', e => {
+            state.showLotDims = e.target.checked;
+            syncLotDimsUI();
+            refreshPrintFrameContent();
+        });
+        $('pr-show-vtable').addEventListener('change', refreshPrintFrameContent);
+        $('pr-show-minimap').addEventListener('change', refreshPrintFrameContent);
         $('pr-paper').addEventListener('change', () => {
             updatePrintSheetGeometry(true);
             refreshPrintFrameContent();
@@ -2706,20 +2926,75 @@ const GeoTools = (() => {
         });
     }
 
-    function getApproxScale() {
-        if (!window.map) return '1:5.000';
+    function getMetersPerPixel() {
+        if (!window.map) return 1;
         const c = map.getCenter();
         const z = map.getZoom();
-        // Metros por pixel na latitude atual (Web Mercator)
-        const mPerPx = (156543.03392 * Math.cos(c.lat * Math.PI / 180)) / Math.pow(2, z);
-        // 1 metro na tela a 96 DPI = 3779.527559 pixels
+        return (156543.03392 * Math.cos(c.lat * Math.PI / 180)) / Math.pow(2, z);
+    }
+
+    function getApproxScale() {
+        if (!window.map) return '1:5.000';
+        const mPerPx = getMetersPerPixel();
         const rawScale = mPerPx * 3779.527559;
-        const nice = Math.max(100, Math.round(rawScale / 50) * 50);
+        const nice = rawScale < 1000
+            ? Math.max(50, Math.round(rawScale / 25) * 25)
+            : Math.round(rawScale / 50) * 50;
         return '1:' + nice.toLocaleString('pt-BR');
+    }
+
+    function getGraphicScaleSpec() {
+        const mPerPx = getMetersPerPixel();
+        const steps = [2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
+        let step = 50;
+        for (let i = 0; i < steps.length; i++) {
+            const px = (steps[i] * 2) / mPerPx;
+            step = steps[i];
+            if (px >= 75) break;
+        }
+        const segPx = Math.round(step / mPerPx);
+        const totalM = step * 2;
+        const unitLabel = totalM >= 1000 ? `${(totalM / 1000).toLocaleString('pt-BR')} km` : `${totalM} m`;
+        const midLabel = totalM >= 1000 ? `${(step / 1000).toLocaleString('pt-BR')}` : `${step}`;
+        return { step, segPx, totalPx: segPx * 2, midLabel, unitLabel };
     }
 
     function legendEntries() {
         const items = [];
+        // 1. Matrículas / lotes / pontos localizados
+        collectCroquiLots().forEach(it => {
+            if (it.type === 'point') {
+                const c = it.coords[0];
+                items.push({
+                    color: it.color,
+                    border: '#ffffff',
+                    isPin: true,
+                    label: c ? `${it.name} (E ${c.e.toFixed(1)}, N ${c.n.toFixed(1)})` : it.name
+                });
+            } else {
+                items.push({
+                    color: it.color,
+                    border: it.color,
+                    label: `${it.name} — ${fmtArea(it.area)}`
+                });
+            }
+        });
+
+        // 2. Desenhos criados pelo usuário
+        (state.drawnList || []).forEach(l => {
+            items.push({
+                color: l._color || '#e63946',
+                border: l._color || '#e63946',
+                label: `${l._note || l._typeLabel}${summaryText(l) ? ' (' + summaryText(l) + ')' : ''}`
+            });
+        });
+
+        // 3. Vértices extraídos
+        if (state.extractGroup && map && map.hasLayer(state.extractGroup) && state.extractGroup.getLayers().length) {
+            items.push({ color: '#fb923c', border: '#7c2d12', label: 'Vértices Extraídos da Camada' });
+        }
+
+        // 4. Camadas temáticas ativas
         Object.entries(layersMap).forEach(([id, g]) => {
             if (!g || !map.hasLayer(g)) return;
             let def = null;
@@ -2729,17 +3004,52 @@ const GeoTools = (() => {
                     const z = ZONE_CONFIG[currentZoneFilter];
                     items.push({ color: z.color, label: z.label });
                 } else {
-                    Object.values(ZONE_CONFIG).forEach(z => items.push({ color: z.color, label: z.label }));
+                    items.push({ color: 'linear-gradient(90deg,#72075e,#ff7d00,#f4d306,#437600)', label: 'Zoneamento Urbano (Zonas Ativas)' });
                 }
             } else if (id === 'loteamento_por_bairro') {
-                items.push({ color: 'linear-gradient(45deg,#d7191c,#fdae61,#abdda4,#2b83ba)', label: (def && def.title) || 'Loteamentos por Bairro' });
+                items.push({ color: '#f59e0b', border: '#d97706', label: (def && def.title) || 'Loteamentos por Bairro' });
             } else if (def && def.categories) {
-                def.categories.forEach(c => items.push({ color: c.color, label: `${def.title}: ${c.label}`, border: '#555555' }));
+                def.categories.filter(c => c.value !== null).forEach(c => {
+                    items.push({ color: c.color, label: `${def.title}: ${c.label}`, border: '#475569', dashArray: c.dashArray || null });
+                });
             } else if (def) {
                 items.push({ color: def.fillColor || def.color || '#888', label: def.title, border: def.color });
             }
         });
         return items;
+    }
+
+    function buildLotsTableBoxHTML(lots, posClass) {
+        if (!lots || !lots.length) return '';
+        const totalVerts = lots.reduce((acc, it) => acc + (it.coords ? it.coords.length : 0), 0);
+        const showCoords = totalVerts > 0 && totalVerts <= 12;
+        const summaryRows = lots.map(it => {
+            if (it.type === 'point') {
+                const c = it.coords[0];
+                return `<div class="pf-lot-sum-row"><i class="pf-lot-dot" style="background:${esc(it.color)};"></i><b>${esc(it.name)}:</b> E ${c.e.toFixed(2)} · N ${c.n.toFixed(2)}</div>`;
+            }
+            return `<div class="pf-lot-sum-row"><i class="pf-lot-dot" style="background:${esc(it.color)};"></i><b>${esc(it.name)}:</b> Área <b>${fmtArea(it.area)}</b> · Perím. <b>${fmtDist(it.perimeter)}</b></div>`;
+        }).join('');
+
+        let coordTable = '';
+        if (showCoords) {
+            const trs = [];
+            lots.forEach(it => {
+                (it.coords || []).forEach((c, i) => {
+                    const tag = it.type === 'point' ? `P${c.v}` : `V${c.v}`;
+                    const sideTxt = (it.type === 'lot' && it.sides && it.sides[i]) ? fmtDist(it.sides[i].d) : '—';
+                    const prefix = lots.length > 1 ? `<span style="color:${esc(it.color)};font-weight:800;">●</span> ` : '';
+                    trs.push(`<tr><td>${prefix}<b>${esc(tag)}</b></td><td>${c.e.toFixed(2)}</td><td>${c.n.toFixed(2)}</td><td>${esc(sideTxt)}</td></tr>`);
+                });
+            });
+            coordTable = `<table class="pf-vtable"><thead><tr><th>Vért.</th><th>Este E (m)</th><th>Norte N (m)</th><th>Lado</th></tr></thead><tbody>${trs.join('')}</tbody></table>`;
+        }
+
+        return `<div class="pf-lots-box ${posClass}">
+            <div class="pf-lots-box-title">Quadro Técnico — SIRGAS 2000 / UTM 22S</div>
+            ${summaryRows}
+            ${coordTable}
+        </div>`;
     }
 
     function ensurePrintFrame() {
@@ -2776,19 +3086,37 @@ const GeoTools = (() => {
         if (elFootCoords) {
             elFootCoords.textContent = `Centro do Croqui: UTM 22S E ${u.x} m, N ${u.y} m (${lockC.lat.toFixed(5)}°, ${lockC.lng.toFixed(5)}°)`;
         }
+
+        const sbWrap = $('pf-scalebar-wrap');
+        if (sbWrap) {
+            const gs = getGraphicScaleSpec();
+            sbWrap.innerHTML = buildGraphicScaleHTML(gs);
+        }
         updatePrintMiniMap();
+    }
+
+    function buildGraphicScaleHTML(gs) {
+        return `<div class="pf-scalebar-labels" style="width:${gs.totalPx}px;"><span>0</span><span>${esc(gs.midLabel)}</span><span>${esc(gs.unitLabel)}</span></div>
+            <div class="pf-scalebar-bar" style="width:${gs.totalPx}px;"><i style="width:${gs.segPx}px;background:#0d3b66;"></i><i style="width:${gs.segPx}px;background:#ffffff;"></i></div>`;
     }
 
     function refreshPrintFrameContent() {
         const fr = ensurePrintFrame();
+        if ($('pr-show-dims')) $('pr-show-dims').checked = !!state.showLotDims;
         const title = ($('pr-title') && $('pr-title').value.trim()) ? $('pr-title').value.trim() : 'Geoportal de Matinhos';
         const sub = ($('pr-sub') && $('pr-sub').value.trim()) ? $('pr-sub').value.trim() : 'Croqui de Localização e Consulta Territorial';
         const showLeg = $('pr-legend') ? $('pr-legend').checked : true;
         const legPos = $('pr-legend-pos') ? $('pr-legend-pos').value : 'bl';
+        const showVTable = $('pr-show-vtable') ? $('pr-show-vtable').checked : true;
+        const showMini = $('pr-show-minimap') ? $('pr-show-minimap').checked : true;
         const entries = legendEntries();
         const legendHtml = (showLeg && entries.length)
-            ? `<div class="pf-legend pf-leg-${esc(legPos)}"><b>Legenda</b>${entries.map(i => `<div><span style="background:${i.color};${i.border ? 'border:1px solid ' + i.border : ''}"></span>${esc(i.label)}</div>`).join('')}</div>`
+            ? `<div class="pf-legend pf-leg-${esc(legPos)}${!showMini && legPos === 'br' ? ' pf-leg-br-low' : ''}"><b>Legenda</b>${entries.slice(0, 14).map(i => `<div><span style="background:${i.color};${i.border ? 'border:1px solid ' + i.border : ''}"></span>${esc(i.label)}</div>`).join('')}</div>`
             : '';
+        const lots = collectCroquiLots();
+        const tablePosClass = (showLeg && entries.length && legPos === 'tl') ? 'pf-lots-bl' : 'pf-lots-tl';
+        const vtableHtml = (showVTable && lots.length) ? buildLotsTableBoxHTML(lots, tablePosClass) : '';
+        const gs = getGraphicScaleSpec();
         const who = GeoAuth.isStaff() ? `Servidor: ${esc(GeoAuth.email())} (Uso Interno)` : 'Consulta Pública';
         const scaleTxt = getApproxScale();
         const c = map ? map.getCenter() : { lat: -25.8175, lng: -48.536 };
@@ -2814,25 +3142,28 @@ const GeoTools = (() => {
             <div class="pf-map-frame">
                 <div class="pf-screen-banner">
                     <i class="fa-solid fa-hand-pointer"></i>
-                    <span><b>Enquadramento Interativo:</b> Arraste o mapa com o mouse e use o zoom para posicionar a área ideal no croqui</span>
+                    <span><b>Enquadramento Interativo:</b> Arraste o mapa e use o zoom para posicionar o croqui</span>
                 </div>
                 <div class="pf-north" title="Norte Geográfico">
                     <span>N</span>
                     <i class="fa-solid fa-location-arrow" style="transform: rotate(-45deg);"></i>
                 </div>
                 <div class="pf-center-cross" title="Centro do Croqui"></div>
+                ${vtableHtml}
                 ${legendHtml}
-                <div class="pf-minimap">
+                <div class="pf-scalebar" id="pf-scalebar-wrap">${buildGraphicScaleHTML(gs)}</div>
+                ${showMini ? `<div class="pf-minimap">
                     <div class="pf-minimap-title">Localização no Município</div>
                     <div id="pf-minimap-map" class="pf-minimap-map"></div>
                     <div id="pf-minimap-cap" class="pf-minimap-cap"></div>
-                </div>
+                </div>` : ''}
             </div>
             <div class="pf-foot">
                 <span>SIRGAS 2000 &bull; <b id="pf-live-coords">Centro do Croqui: UTM 22S E ${u.x} m, N ${u.y} m (${c.lat.toFixed(5)}°, ${c.lng.toFixed(5)}°)</b></span>
                 <span>Geoportal Oficial de Matinhos &bull; Documento informativo</span>
             </div>`;
-        buildPrintMiniMap();
+        if (showMini) buildPrintMiniMap();
+        else if (state.printMini) { try { state.printMini.remove(); } catch (_) {} state.printMini = null; }
     }
 
     /* Mini mapa de referência (canto inferior direito do croqui) */
@@ -2847,7 +3178,7 @@ const GeoTools = (() => {
             doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, zoomSnap: 0.25
         });
         state.printMini = mm;
-        state.printMiniTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: true }).addTo(mm);
+        state.printMiniTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: 'anonymous' }).addTo(mm);
 
         const grp = L.featureGroup().addTo(mm);
         const bg = layersMap && layersMap['limite_bairros_ipm'];
@@ -2873,7 +3204,6 @@ const GeoTools = (() => {
         const c = (state.printLock && state.printLock.center) ? state.printLock.center : map.getCenter();
         if (state.printMiniRect) state.printMiniRect.setBounds(map.getBounds());
         if (state.printMiniDot) state.printMiniDot.setLatLng(c);
-        // Aproxima o mini mapa: centraliza no croqui com zoom mais fechado (mantendo o retângulo visível)
         const fitZ = mm.getBoundsZoom(map.getBounds().pad(1.2), false);
         mm.setView(c, Math.max(12, Math.min(15, fitZ)), { animate: false });
         let nome = '';
@@ -2889,7 +3219,6 @@ const GeoTools = (() => {
     function getPaperDimsMM() {
         const paper = ($('pr-paper') && $('pr-paper').value) || 'A4';
         const orient = ($('pr-orient') && $('pr-orient').value) || 'landscape';
-        // Dimensões úteis descontando margem de 8mm em cada lado
         if (paper === 'A3') {
             return orient === 'landscape'
                 ? { w: 404, h: 281, head: 22, foot: 7, paper, orient }
@@ -2909,7 +3238,6 @@ const GeoTools = (() => {
         const wrapW = wrap ? wrap.clientWidth : window.innerWidth;
         const wrapH = wrap ? wrap.clientHeight : (window.innerHeight - 86);
 
-        // Espaço ocupado pela dock + painel aberto à direita
         const rightReserved = (state.panel === 'print' && window.innerWidth > 900) ? 555 : 200;
         const availW = Math.max(300, wrapW - rightReserved - 28);
         const availH = Math.max(240, wrapH - 28);
@@ -2963,6 +3291,13 @@ const GeoTools = (() => {
         state.printPreview = true;
         state.isAdjustingSheet = true;
         document.body.classList.add('print-preview-mode');
+        if ($('pr-show-dims')) $('pr-show-dims').checked = !!state.showLotDims;
+
+        const lots = collectCroquiLots();
+        if (lots.length && $('pr-sub') && !$('pr-sub').value.trim()) {
+            $('pr-sub').value = lots.map(l => l.name).join(' · ');
+        }
+
         refreshPrintFrameContent();
         updatePrintSheetGeometry(true);
         state.isAdjustingSheet = false;
@@ -2976,6 +3311,17 @@ const GeoTools = (() => {
             };
             window.addEventListener('resize', state._printResizeHandler);
         }
+        if (!state._beforePrintHandler) {
+            state._beforePrintHandler = () => {
+                if (state.printPreview && !state.isPrintingNow) {
+                    try {
+                        const canvas = renderFullCroquiCanvasSync(2.4, null);
+                        if (canvas) mountPrintRasterDataUrl(canvas.toDataURL('image/png'));
+                    } catch (_) {}
+                }
+            };
+            window.addEventListener('beforeprint', state._beforePrintHandler);
+        }
     }
 
     function onPrintPanelClose() {
@@ -2984,10 +3330,12 @@ const GeoTools = (() => {
         const z = (state.printLock && state.printLock.zoom != null) ? state.printLock.zoom : map.getZoom();
         state.printPreview = false;
         state.isAdjustingSheet = true;
-        document.body.classList.remove('print-preview-mode');
+        document.body.classList.remove('print-preview-mode', 'print-raster-ready');
         map.off('move zoomend', updateLivePrintMetrics);
         const fr = $('print-frame');
         if (fr) fr.remove();
+        const rs = $('print-raster-sheet');
+        if (rs) rs.remove();
         setTimeout(() => {
             if (window.map) {
                 map.invalidateSize({ animate: false });
@@ -2998,88 +3346,1312 @@ const GeoTools = (() => {
         }, 50);
     }
 
-    function syncMapToPrintLock() {
-        if (!state.printLock || !window.map) return;
-        const targetCenter = L.latLng(state.printLock.center.lat, state.printLock.center.lng);
-        const targetZoom = state.printLock.zoom;
-        state.isAdjustingSheet = true;
-        map.invalidateSize({ animate: false });
-        if (map._resetView) {
-            map._resetView(targetCenter, targetZoom);
+    /* ---------- COMPOSITOR CARTOGRÁFICO DIRETO EM CANVAS (ZERO DESLOCAMENTO EM PNG E PDF) ---------- */
+    function parseDashArray(da) {
+        if (!da) return [];
+        if (Array.isArray(da)) return da.map(Number).filter(n => n > 0);
+        return String(da).split(/[\s,]+/).map(Number).filter(n => n > 0);
+    }
+
+    function isLatLngLike(p) {
+        return !!(p && typeof p.lat === 'number' && typeof p.lng === 'number');
+    }
+
+    function extractPolygonPolys(latlngs) {
+        if (!Array.isArray(latlngs) || !latlngs.length) return [];
+        if (isLatLngLike(latlngs[0])) return [[latlngs]];
+        if (Array.isArray(latlngs[0]) && isLatLngLike(latlngs[0][0])) return [latlngs];
+        if (Array.isArray(latlngs[0]) && Array.isArray(latlngs[0][0])) return latlngs;
+        return [];
+    }
+
+    function extractPolylineParts(latlngs) {
+        if (!Array.isArray(latlngs) || !latlngs.length) return [];
+        if (isLatLngLike(latlngs[0])) return [latlngs];
+        const out = [];
+        latlngs.forEach(sub => {
+            if (Array.isArray(sub) && sub.length) {
+                if (isLatLngLike(sub[0])) out.push(sub);
+                else extractPolylineParts(sub).forEach(r => out.push(r));
+            }
+        });
+        return out;
+    }
+
+    function roundRectPath(ctx, x, y, w, h, r) {
+        const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rr);
+        ctx.arcTo(x + w, y + h, x, y + h, rr);
+        ctx.arcTo(x, y + h, x, y, rr);
+        ctx.arcTo(x, y, x + w, y, rr);
+        ctx.closePath();
+    }
+
+    function waitForMapTilesSettled(maxWaitMs = 700) {
+        return new Promise(resolve => {
+            const mapEl = map && map.getContainer ? map.getContainer() : null;
+            if (!mapEl) { resolve(); return; }
+            const start = performance.now();
+            const check = () => {
+                const imgs = Array.from(mapEl.querySelectorAll('.leaflet-tile-pane img.leaflet-tile'));
+                const pending = imgs.some(img => !img.complete);
+                if (!pending || (performance.now() - start) >= maxWaitMs) {
+                    requestAnimationFrame(() => resolve());
+                } else {
+                    setTimeout(check, 60);
+                }
+            };
+            check();
+        });
+    }
+
+    async function preloadUncleanTileBitmaps(mapRect) {
+        const bmpMap = new Map();
+        const mapEl = map && map.getContainer ? map.getContainer() : null;
+        if (!mapEl || typeof createImageBitmap !== 'function') return bmpMap;
+        const imgs = Array.from(mapEl.querySelectorAll('.leaflet-tile-pane img.leaflet-tile'));
+        const jobs = [];
+        imgs.forEach(img => {
+            if (!img.src || img.crossOrigin) return;
+            const tr = img.getBoundingClientRect();
+            if (tr.right < mapRect.left || tr.left > mapRect.right || tr.bottom < mapRect.top || tr.top > mapRect.bottom) return;
+            if (!bmpMap.has(img.src)) {
+                bmpMap.set(img.src, null);
+                jobs.push(
+                    fetch(img.src, { mode: 'cors' })
+                        .then(r => (r.ok ? r.blob() : null))
+                        .then(b => (b ? createImageBitmap(b) : null))
+                        .then(bmp => { if (bmp) bmpMap.set(img.src, bmp); })
+                        .catch(() => {})
+                );
+            }
+        });
+        if (jobs.length) await Promise.allSettled(jobs);
+        return bmpMap;
+    }
+
+    function walkLeafletGroup(group, cb) {
+        if (!group) return;
+        if (typeof group.eachLayer === 'function') {
+            group.eachLayer(sub => {
+                if (sub && typeof sub.eachLayer === 'function' && !(sub instanceof L.Path)) {
+                    walkLeafletGroup(sub, cb);
+                } else if (sub) {
+                    cb(sub);
+                }
+            });
         } else {
-            map.setView(targetCenter, targetZoom, { animate: false, reset: true });
+            cb(group);
         }
-        state.isAdjustingSheet = false;
+    }
+
+    function drawLeafletVectorLayerOnCanvas(ctx, l) {
+        if (!l || !window.map) return;
+        const opts = l.options || {};
+
+        if (l instanceof L.Polygon) {
+            const polys = extractPolygonPolys(l.getLatLngs());
+            if (!polys.length) return;
+            ctx.save();
+            ctx.beginPath();
+            polys.forEach(rings => {
+                rings.forEach(ring => {
+                    if (!ring || ring.length < 2) return;
+                    ring.forEach((ll, idx) => {
+                        const pt = map.latLngToContainerPoint(ll);
+                        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+                        else ctx.lineTo(pt.x, pt.y);
+                    });
+                    ctx.closePath();
+                });
+            });
+            const hasFill = opts.fill !== false && (opts.fillOpacity == null || opts.fillOpacity > 0);
+            if (hasFill) {
+                ctx.fillStyle = opts.fillColor || opts.color || '#3388ff';
+                ctx.globalAlpha = opts.fillOpacity != null ? opts.fillOpacity : 0.25;
+                ctx.fill('evenodd');
+            }
+            const hasStroke = opts.stroke !== false && (opts.weight == null || opts.weight > 0) && (opts.opacity == null || opts.opacity > 0);
+            if (hasStroke) {
+                ctx.strokeStyle = opts.color || '#3388ff';
+                ctx.lineWidth = opts.weight != null ? opts.weight : 2;
+                ctx.globalAlpha = opts.opacity != null ? opts.opacity : 1;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.setLineDash(parseDashArray(opts.dashArray));
+                ctx.stroke();
+            }
+            ctx.restore();
+            return;
+        }
+
+        if (l instanceof L.Polyline) {
+            const parts = extractPolylineParts(l.getLatLngs());
+            if (!parts.length) return;
+            if (opts.stroke === false || opts.weight === 0 || opts.opacity === 0) return;
+            ctx.save();
+            ctx.beginPath();
+            parts.forEach(part => {
+                if (!part || part.length < 2) return;
+                part.forEach((ll, idx) => {
+                    const pt = map.latLngToContainerPoint(ll);
+                    if (idx === 0) ctx.moveTo(pt.x, pt.y);
+                    else ctx.lineTo(pt.x, pt.y);
+                });
+            });
+            ctx.strokeStyle = opts.color || '#3388ff';
+            ctx.lineWidth = opts.weight != null ? opts.weight : 2.5;
+            ctx.globalAlpha = opts.opacity != null ? opts.opacity : 1;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.setLineDash(parseDashArray(opts.dashArray));
+            ctx.stroke();
+            ctx.restore();
+            return;
+        }
+
+        if (typeof l._mRadius === 'number' && l.getLatLng) {
+            const centerLL = l.getLatLng();
+            const cp = map.latLngToContainerPoint(centerLL);
+            const dLon = l._mRadius / (111320 * Math.cos(centerLL.lat * Math.PI / 180));
+            const ep = map.latLngToContainerPoint(L.latLng(centerLL.lat, centerLL.lng + dLon));
+            const rPx = Math.max(1.5, Math.hypot(ep.x - cp.x, ep.y - cp.y));
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cp.x, cp.y, rPx, 0, Math.PI * 2);
+            if (opts.fill !== false) {
+                ctx.fillStyle = opts.fillColor || opts.color || '#3388ff';
+                ctx.globalAlpha = opts.fillOpacity != null ? opts.fillOpacity : 0.25;
+                ctx.fill();
+            }
+            if (opts.stroke !== false && (opts.weight == null || opts.weight > 0)) {
+                ctx.strokeStyle = opts.color || '#3388ff';
+                ctx.lineWidth = opts.weight != null ? opts.weight : 2;
+                ctx.globalAlpha = opts.opacity != null ? opts.opacity : 1;
+                ctx.setLineDash(parseDashArray(opts.dashArray));
+                ctx.stroke();
+            }
+            ctx.restore();
+            return;
+        }
+
+        if (l instanceof L.CircleMarker && l.getLatLng) {
+            const cp = map.latLngToContainerPoint(l.getLatLng());
+            const rPx = opts.radius != null ? opts.radius : 5;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cp.x, cp.y, rPx, 0, Math.PI * 2);
+            if (opts.fill !== false) {
+                ctx.fillStyle = opts.fillColor || opts.color || '#22c55e';
+                ctx.globalAlpha = opts.fillOpacity != null ? opts.fillOpacity : 0.9;
+                ctx.fill();
+            }
+            if (opts.stroke !== false && (opts.weight == null || opts.weight > 0)) {
+                ctx.strokeStyle = opts.color || '#111827';
+                ctx.lineWidth = opts.weight != null ? opts.weight : 1.5;
+                ctx.globalAlpha = opts.opacity != null ? opts.opacity : 1;
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+    }
+
+    function drawTeardropPin(ctx, x, y, color, labelTxt) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.42)';
+        ctx.shadowBlur = 5;
+        ctx.shadowOffsetY = 2;
+        ctx.fillStyle = color || '#0284c7';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y - 14, 9, Math.PI * 0.82, Math.PI * 0.18, false);
+        ctx.lineTo(x, y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.shadowColor = 'transparent';
+        ctx.fillStyle = '#ffffff';
+        if (labelTxt) {
+            ctx.font = '800 8px "Segoe UI", Arial, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(labelTxt, x, y - 14);
+        } else {
+            ctx.beginPath();
+            ctx.arc(x, y - 14, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+    }
+
+    function drawTextPill(ctx, x, y, text, borderColor, textColor, bgAlpha, fontSpec) {
+        ctx.save();
+        ctx.font = fontSpec || '800 10.5px "Segoe UI", Arial, sans-serif';
+        const padX = 6, h = 18;
+        const w = Math.ceil(ctx.measureText(text).width) + padX * 2;
+        const rx = Math.round(x - w / 2);
+        const ry = Math.round(y - h / 2);
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.25)';
+        ctx.shadowBlur = 4;
+        ctx.shadowOffsetY = 1;
+        roundRectPath(ctx, rx, ry, w, h, 4.5);
+        ctx.fillStyle = `rgba(255, 255, 255, ${bgAlpha != null ? bgAlpha : 0.95})`;
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = borderColor || '#0284c7';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = textColor || borderColor || '#0f172a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, x, y + 0.5);
+        ctx.restore();
+    }
+
+    function renderMapAreaToCanvas(ctx, mapRect, mapW, mapH, bmpMap, showDims, reservedBoxes) {
+        ctx.save();
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(0, 0, mapW, mapH);
+
+        // 1. Tiles dos mapas base (respeitando zIndex, opacidade e recorte de ortofoto)
+        const mapEl = map.getContainer();
+        const tileLayers = Array.from(mapEl.querySelectorAll('.leaflet-tile-pane > .leaflet-layer'))
+            .sort((a, b) => (parseInt(a.style.zIndex || '0', 10) || 0) - (parseInt(b.style.zIndex || '0', 10) || 0));
+
+        tileLayers.forEach(layerEl => {
+            const layerAlpha = parseFloat(layerEl.style.opacity || '1');
+            if (layerAlpha <= 0) return;
+            const tiles = layerEl.querySelectorAll('.leaflet-tile');
+            tiles.forEach(tile => {
+                const tr = tile.getBoundingClientRect();
+                const tx = tr.left - mapRect.left;
+                const ty = tr.top - mapRect.top;
+                const tw = tr.width;
+                const th = tr.height;
+                if (tw <= 0 || th <= 0 || tx + tw < 0 || ty + th < 0 || tx > mapW || ty > mapH) return;
+                const tileAlpha = parseFloat(tile.style.opacity || '1');
+                const alpha = Math.max(0, Math.min(1, layerAlpha * (isNaN(tileAlpha) ? 1 : tileAlpha)));
+                if (alpha <= 0) return;
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                try {
+                    if (tile.tagName === 'CANVAS' && tile.width > 0 && tile.height > 0) {
+                        ctx.drawImage(tile, tx, ty, tw, th);
+                    } else if (tile.tagName === 'IMG') {
+                        const cleanBmp = bmpMap && tile.src ? bmpMap.get(tile.src) : null;
+                        if (cleanBmp) {
+                            ctx.drawImage(cleanBmp, tx, ty, tw, th);
+                        } else if (tile.complete && tile.naturalWidth > 0) {
+                            ctx.drawImage(tile, tx, ty, tw, th);
+                        }
+                    }
+                } catch (_) { /* tile sem CORS ignorado com segurança */ }
+                ctx.restore();
+            });
+        });
+
+        // 2. Contorno escuro (casing) das vias revisadas
+        state.restrictedCasingLayers.forEach(cl => {
+            if (cl && map.hasLayer(cl)) walkLeafletGroup(cl, l => drawLeafletVectorLayerOnCanvas(ctx, l));
+        });
+
+        // 3. Camadas temáticas e viárias ativas (exceto preservação, que fica no topo)
+        Object.entries(layersMap).forEach(([id, g]) => {
+            if (id === 'area_de_preservacao' || !g || !map.hasLayer(g)) return;
+            walkLeafletGroup(g, l => drawLeafletVectorLayerOnCanvas(ctx, l));
+        });
+
+        // 4. Camada de preservação / drenagem (preservacaoPane)
+        if (layersMap['area_de_preservacao'] && map.hasLayer(layersMap['area_de_preservacao'])) {
+            walkLeafletGroup(layersMap['area_de_preservacao'], l => drawLeafletVectorLayerOnCanvas(ctx, l));
+        }
+
+        // 5. Medições ativas, vértices extraídos e desenhos do usuário
+        if (window.measureLayerGroup && map.hasLayer(window.measureLayerGroup)) {
+            walkLeafletGroup(window.measureLayerGroup, l => drawLeafletVectorLayerOnCanvas(ctx, l));
+        }
+        if (state.extractGroup && map.hasLayer(state.extractGroup)) {
+            walkLeafletGroup(state.extractGroup, l => drawLeafletVectorLayerOnCanvas(ctx, l));
+        }
+        if (state.drawnItems && map.hasLayer(state.drawnItems)) {
+            walkLeafletGroup(state.drawnItems, l => drawLeafletVectorLayerOnCanvas(ctx, l));
+        }
+        if (state.showVerts && state.vertexGroup && map.hasLayer(state.vertexGroup)) {
+            walkLeafletGroup(state.vertexGroup, l => drawLeafletVectorLayerOnCanvas(ctx, l));
+        }
+
+        // 6. Rótulos viários e numeração de lotes (rotacionados exatamente como na tela)
+        [window.viarioLabelGroup, window.plantaLabelGroup].forEach(lblGrp => {
+            if (!lblGrp || !map.hasLayer(lblGrp)) return;
+            lblGrp.eachLayer(mk => {
+                if (!mk || !mk.getLatLng) return;
+                const pt = map.latLngToContainerPoint(mk.getLatLng());
+                if (pt.x < -80 || pt.y < -80 || pt.x > mapW + 80 || pt.y > mapH + 80) return;
+                const meta = mk._labelMeta;
+                let text = meta ? meta.text : '';
+                let angle = meta ? (meta.angle || 0) : 0;
+                let yOff = meta ? (meta.yOffset || 0) : 0;
+                let fSize = meta ? (meta.fontSize || 11) : 11;
+                if (!text && mk.options && mk.options.icon && mk.options.icon.options && mk.options.icon.options.html) {
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = mk.options.icon.options.html;
+                    text = (tmp.textContent || '').trim();
+                }
+                if (!text) return;
+                ctx.save();
+                ctx.translate(pt.x, pt.y);
+                if (angle) ctx.rotate(angle * Math.PI / 180);
+                ctx.translate(0, yOff);
+                ctx.font = `700 ${fSize}px "Segoe UI", Arial, sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.lineJoin = 'round';
+                ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+                ctx.lineWidth = 3.2;
+                ctx.strokeText(text, 0, 0);
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(text, 0, 0);
+                ctx.restore();
+            });
+        });
+
+        // 7. Marcadores, anotações de texto e notas permanentes da ferramenta Desenhar
+        (state.drawnList || []).forEach(l => {
+            if (l instanceof L.Marker && l.getLatLng) {
+                const pt = map.latLngToContainerPoint(l.getLatLng());
+                if (l._isText) {
+                    const txt = l._note || 'Texto';
+                    drawTextPill(ctx, pt.x, pt.y, txt, l._color || '#e63946', l._color || '#e63946', 0.95, '700 11.5px "Segoe UI", Arial, sans-serif');
+                } else {
+                    drawTeardropPin(ctx, pt.x, pt.y, l._color || '#0284c7', '');
+                }
+            } else if (l.getTooltip && l.getTooltip() && l.getBounds) {
+                const tt = l.getTooltip();
+                if (tt && tt.options && tt.options.permanent) {
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = tt.getContent() || '';
+                    const txt = (tmp.textContent || '').trim();
+                    if (txt) {
+                        const cpt = map.latLngToContainerPoint(l.getBounds().getCenter());
+                        drawTextPill(ctx, cpt.x, cpt.y - 14, txt, '#f59e0b', '#1e293b', 0.95, '700 10.5px "Segoe UI", Arial, sans-serif');
+                    }
+                }
+            }
+        });
+
+        // 8. Matrículas / Lotes Salvos e Lote Ativo (Polígonos com Halo + Medidas + Rótulos + Vértices V1..Vn 0.00px)
+        const croquiLots = collectCroquiLots();
+
+        // 8a. Polígonos das matrículas
+        croquiLots.forEach(it => {
+            if (it.type !== 'lot' || !it.pts || it.pts.length < 3) return;
+            const sPts = it.pts.map(ll => map.latLngToContainerPoint(ll));
+            ctx.save();
+            ctx.beginPath();
+            sPts.forEach((p, idx) => { if (idx === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+            ctx.closePath();
+            ctx.fillStyle = it.color;
+            ctx.globalAlpha = 0.25;
+            ctx.fill();
+            // Halo externo branco para contraste máximo sobre ortofoto
+            ctx.globalAlpha = 0.88;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 5.5;
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+            // Traço principal na cor da matrícula
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = it.color;
+            ctx.lineWidth = 3.2;
+            ctx.stroke();
+            ctx.restore();
+        });
+
+        // 8b–8d. Medidas lineares, Rótulos com linha-guia anticolisão e Vértices (incluindo vértices compartilhados entre matrículas vizinhas!)
+        const occupiedBoxes = Array.isArray(reservedBoxes) ? reservedBoxes.map(b => ({ ...b })) : [];
+        const boxOverlaps = b => occupiedBoxes.some(o => !(b.x2 < o.x1 || b.x1 > o.x2 || b.y2 < o.y1 || b.y1 > o.y2));
+        const measurePillBox = (x, y, text, fontSpec) => {
+            ctx.save();
+            ctx.font = fontSpec;
+            const w = Math.ceil(ctx.measureText(text).width) + 14;
+            ctx.restore();
+            return { x1: x - w / 2 - 3, y1: y - 11, x2: x + w / 2 + 3, y2: y + 11, w, h: 18 };
+        };
+
+        // Agrupar vértices por posição na tela (detecta vértices de divisa compartilhados por 2+ matrículas)
+        const vertexClusters = [];
+        croquiLots.forEach((it, lotIdx) => {
+            (it.coords || []).forEach(c => {
+                if (!c || !c.ll) return;
+                const pt = map.latLngToContainerPoint(c.ll);
+                const isSinglePt = (it.type === 'point' && it.name === 'Ponto Localizado');
+                if (isSinglePt) {
+                    vertexClusters.push({ x: pt.x, y: pt.y, singlePt: { it, c }, items: [] });
+                    occupiedBoxes.push({ x1: pt.x - 16, y1: pt.y - 26, x2: pt.x + 16, y2: pt.y + 22 });
+                    return;
+                }
+                const tag = it.type === 'point' ? `P${c.v}` : `V${c.v}`;
+                let cl = vertexClusters.find(k => !k.singlePt && Math.hypot(k.x - pt.x, k.y - pt.y) <= 6);
+                if (!cl) {
+                    cl = { x: pt.x, y: pt.y, singlePt: null, items: [] };
+                    vertexClusters.push(cl);
+                }
+                cl.items.push({ tag, color: it.color || '#0284c7', lotIdx });
+            });
+        });
+
+        // Reservar caixas dos pinos de vértices antes de posicionar cotas e nomes de matrículas
+        vertexClusters.forEach(cl => {
+            if (cl.singlePt) return;
+            const halfW = cl.items.length > 1 ? (cl.items.length * 12 + 4) : 14;
+            occupiedBoxes.push({ x1: cl.x - halfW, y1: cl.y - 14, x2: cl.x + halfW, y2: cl.y + 14 });
+        });
+
+        // 8b. Medidas lineares nos lados (deslocadas perpendicularmente para fora e evitando duplicar divisa comum)
+        if (showDims) {
+            const drawnSharedEdges = [];
+            croquiLots.forEach(it => {
+                if (it.type !== 'lot' || !it.coords || it.coords.length < 3) return;
+                const nV = it.coords.length;
+                const sPts = it.coords.map(c => map.latLngToContainerPoint(c.ll));
+                const cx = sPts.reduce((s, p) => s + p.x, 0) / nV;
+                const cy = sPts.reduce((s, p) => s + p.y, 0) / nV;
+                for (let i = 0; i < nV; i++) {
+                    const next = (i + 1) % nV;
+                    const p1 = sPts[i], p2 = sPts[next];
+                    const segPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                    if (segPx < 20) continue;
+                    const midX = (p1.x + p2.x) / 2;
+                    const midY = (p1.y + p2.y) / 2;
+                    // Se for aresta de divisa compartilhada entre 2 lotes, evita desenhar duas cotas idênticas sobrepostas
+                    const isDupEdge = drawnSharedEdges.some(e => Math.hypot(e.x - midX, e.y - midY) < 6);
+                    if (isDupEdge) continue;
+                    drawnSharedEdges.push({ x: midX, y: midY });
+
+                    // Normal unitária apontando para fora do polígono
+                    const edx = p2.x - p1.x, edy = p2.y - p1.y;
+                    let nx = -edy / segPx, ny = edx / segPx;
+                    if (nx * (midX - cx) + ny * (midY - cy) < 0) { nx = -nx; ny = -ny; }
+
+                    const dVal = (it.sides && it.sides[i]) ? it.sides[i].d : it.coords[i].ll.distanceTo(it.coords[next].ll);
+                    const dimTxt = fmtDist(dVal);
+                    const fontSpec = '800 9.5px "Segoe UI", Arial, sans-serif';
+                    const baseOff = segPx < 85 ? 20 : 14;
+                    let chosenX = midX + nx * baseOff;
+                    let chosenY = midY + ny * baseOff;
+                    let placed = false;
+                    for (const off of [baseOff, baseOff + 8, baseOff + 16, baseOff + 24, -baseOff, 0]) {
+                        const tx = midX + nx * off;
+                        const ty = midY + ny * off;
+                        const box = measurePillBox(tx, ty, dimTxt, fontSpec);
+                        if (!boxOverlaps(box)) {
+                            chosenX = tx; chosenY = ty;
+                            occupiedBoxes.push(box);
+                            placed = true;
+                            break;
+                        }
+                    }
+                    if (!placed) occupiedBoxes.push(measurePillBox(chosenX, chosenY, dimTxt, fontSpec));
+                    drawTextPill(ctx, chosenX, chosenY, dimTxt, it.color, it.color, 0.95, fontSpec);
+                }
+            });
+        }
+
+        // 8c. Rótulos identificadores das matrículas/lotes (com chamada por linha-guia automática quando o lote é estreito na tela)
+        const allLotPts = [];
+        croquiLots.forEach(it => {
+            if (it.type === 'lot' && it.coords) it.coords.forEach(c => allLotPts.push(map.latLngToContainerPoint(c.ll)));
+        });
+        const clusterCx = allLotPts.length ? allLotPts.reduce((s, p) => s + p.x, 0) / allLotPts.length : mapW / 2;
+        const clusterCy = allLotPts.length ? allLotPts.reduce((s, p) => s + p.y, 0) / allLotPts.length : mapH / 2;
+
+        croquiLots.forEach((it, idx) => {
+            if (it.type !== 'lot' || !it.coords || it.coords.length < 3 || !it.name) return;
+            const sPts = it.coords.map(c => map.latLngToContainerPoint(c.ll));
+            const minX = Math.min(...sPts.map(p => p.x)), maxX = Math.max(...sPts.map(p => p.x));
+            const minY = Math.min(...sPts.map(p => p.y)), maxY = Math.max(...sPts.map(p => p.y));
+            const cx = sPts.reduce((s, p) => s + p.x, 0) / sPts.length;
+            const cy = sPts.reduce((s, p) => s + p.y, 0) / sPts.length;
+            const fontSpec = '800 10px "Segoe UI", Arial, sans-serif';
+            const centerBox = measurePillBox(cx, cy, it.name, fontSpec);
+            const fitsInside = (maxX - minX) >= (centerBox.w + 16) && (maxY - minY) >= 40 && !boxOverlaps(centerBox);
+
+            if (fitsInside) {
+                occupiedBoxes.push(centerBox);
+                drawTextPill(ctx, cx, cy, it.name, it.color, '#0f172a', 0.94, fontSpec);
+            } else {
+                // Posiciona fora do lote com linha-guia limpa apontando para o centroide, respeitando Quadro Técnico/Legenda/Mini-mapa
+                let dirX = cx - clusterCx;
+                let dirY = cy - clusterCy;
+                if (Math.hypot(dirX, dirY) < 4) {
+                    dirX = (idx % 2 === 0) ? -1 : 1;
+                    dirY = (idx % 2 === 0) ? -0.4 : 0.4;
+                }
+                const dLen = Math.hypot(dirX, dirY) || 1;
+                const ux = dirX / dLen, uy = dirY / dLen;
+                const sideSign = ux >= 0 ? 1 : -1;
+                const candidates = [
+                    [cx + sideSign * 45, minY - 38],
+                    [cx + sideSign * 85, minY - 34],
+                    [cx, minY - 42],
+                    [cx + ux * 95, cy + uy * 55],
+                    [cx + sideSign * 105, cy - 35],
+                    [cx + sideSign * 55, maxY + 36],
+                    [cx, maxY + 38],
+                    [cx + sideSign * 115, minY - 54],
+                    [cx - sideSign * 45, minY - 54],
+                    [cx + ux * 135, cy + uy * 85]
+                ];
+                let lx = cx, ly = Math.max(24, minY - 42);
+                let foundSpot = false;
+                for (const [tx, ty] of candidates) {
+                    const clampedX = Math.max(centerBox.w / 2 + 12, Math.min(mapW - centerBox.w / 2 - 12, tx));
+                    const clampedY = Math.max(22, Math.min(mapH - 36, ty));
+                    const b = measurePillBox(clampedX, clampedY, it.name, fontSpec);
+                    if (!boxOverlaps(b)) {
+                        lx = clampedX; ly = clampedY;
+                        occupiedBoxes.push(b);
+                        foundSpot = true;
+                        break;
+                    }
+                }
+                if (!foundSpot) occupiedBoxes.push(measurePillBox(lx, ly, it.name, fontSpec));
+                // Linha-guia (leader line) do rótulo até o interior da matrícula
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.lineTo(lx, ly);
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 3.4;
+                ctx.stroke();
+                ctx.strokeStyle = it.color;
+                ctx.lineWidth = 1.8;
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
+                ctx.fillStyle = it.color;
+                ctx.fill();
+                ctx.lineWidth = 1.4;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+                ctx.restore();
+                drawTextPill(ctx, lx, ly, it.name, it.color, '#0f172a', 0.96, fontSpec);
+            }
+        });
+
+        // 8d. Pinos exatos dos vértices (V1..Vn / P1..Pn) cravados em 0.00 px — com pílula dupla para vértices de divisa compartilhados!
+        vertexClusters.forEach(cl => {
+            if (cl.singlePt) {
+                const { it, c } = cl.singlePt;
+                drawTeardropPin(ctx, cl.x, cl.y, it.color, '');
+                drawTextPill(ctx, cl.x, cl.y + 12, `E ${c.e.toFixed(2)} · N ${c.n.toFixed(2)}`, it.color, '#0f172a', 0.94, '700 9.5px "Segoe UI", Arial, sans-serif');
+                return;
+            }
+            if (cl.items.length === 1) {
+                const v = cl.items[0];
+                const r = 11.5;
+                ctx.save();
+                ctx.shadowColor = 'rgba(15, 23, 42, 0.45)';
+                ctx.shadowBlur = 5;
+                ctx.shadowOffsetY = 1.5;
+                ctx.beginPath();
+                ctx.arc(cl.x, cl.y, r, 0, Math.PI * 2);
+                ctx.fillStyle = v.color;
+                ctx.fill();
+                ctx.shadowColor = 'transparent';
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '800 9.5px "Segoe UI", Arial, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(v.tag, cl.x, cl.y + 0.5);
+                ctx.restore();
+            } else {
+                // Vértice compartilhado entre 2+ matrículas vizinhas: pílula bipartida centrada exatamente no vértice!
+                const segW = 22, h = 21;
+                const totalW = segW * cl.items.length;
+                const rx = cl.x - totalW / 2;
+                const ry = cl.y - h / 2;
+                ctx.save();
+                ctx.shadowColor = 'rgba(15, 23, 42, 0.45)';
+                ctx.shadowBlur = 5;
+                ctx.shadowOffsetY = 1.5;
+                roundRectPath(ctx, rx, ry, totalW, h, 10.5);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.shadowColor = 'transparent';
+
+                ctx.save();
+                roundRectPath(ctx, rx, ry, totalW, h, 10.5);
+                ctx.clip();
+                cl.items.forEach((v, idx) => {
+                    const sx = rx + idx * segW;
+                    ctx.fillStyle = v.color;
+                    ctx.fillRect(sx, ry, segW, h);
+                    if (idx > 0) {
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = 1.5;
+                        ctx.beginPath();
+                        ctx.moveTo(sx, ry);
+                        ctx.lineTo(sx, ry + h);
+                        ctx.stroke();
+                    }
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = '800 9px "Segoe UI", Arial, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(v.tag, sx + segW / 2, cl.y + 0.5);
+                });
+                ctx.restore();
+
+                roundRectPath(ctx, rx, ry, totalW, h, 10.5);
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+                ctx.restore();
+            }
+        });
+
+        ctx.restore();
+    }
+
+    function drawCroquiMinimapOnCanvas(ctx, x, y, w) {
+        const titleH = 17, mapH = 116, capH = 18;
+        const totalH = titleH + mapH + capH;
+        const c = (state.printLock && state.printLock.center) ? state.printLock.center : map.getCenter();
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.25)';
+        ctx.shadowBlur = 8;
+        ctx.shadowOffsetY = 2;
+        roundRectPath(ctx, x, y, w, totalH, 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+
+        ctx.save();
+        roundRectPath(ctx, x, y, w, totalH, 6);
+        ctx.clip();
+
+        // Barra superior
+        ctx.fillStyle = '#0d3b66';
+        ctx.fillRect(x, y, w, titleH);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 9.5px "Segoe UI", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Localização no Município', x + w / 2, y + titleH / 2 + 0.5);
+
+        // Área do mini-mapa
+        const mx = x, my = y + titleH, mw = w, mh = mapH;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(mx, my, mw, mh);
+        ctx.clip();
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(mx, my, mw, mh);
+
+        const mm = state.printMini;
+        let usedMiniMapProj = false;
+        if (mm && mm.getContainer) {
+            const mmRect = mm.getContainer().getBoundingClientRect();
+            if (mmRect.width > 0 && mmRect.height > 0) {
+                usedMiniMapProj = true;
+                const sx = mw / mmRect.width, sy = mh / mmRect.height;
+                mm.getContainer().querySelectorAll('.leaflet-tile-pane img.leaflet-tile').forEach(img => {
+                    if (!img.complete || !img.naturalWidth) return;
+                    const tr = img.getBoundingClientRect();
+                    try {
+                        ctx.drawImage(img, mx + (tr.left - mmRect.left) * sx, my + (tr.top - mmRect.top) * sy, tr.width * sx, tr.height * sy);
+                    } catch (_) {}
+                });
+            }
+        }
+
+        // Desenho vetorial garantido dos bairros / limite municipal + retângulo de enquadramento
+        const projMini = ll => {
+            if (usedMiniMapProj && mm) {
+                const mmSize = mm.getSize();
+                const p = mm.latLngToContainerPoint(ll);
+                return { x: mx + (p.x / (mmSize.x || mw)) * mw, y: my + (p.y / (mmSize.y || mh)) * mh };
+            }
+            const padB = map.getBounds().pad(2.2);
+            const rx = (ll.lng - padB.getWest()) / Math.max(1e-6, padB.getEast() - padB.getWest());
+            const ry = (padB.getNorth() - ll.lat) / Math.max(1e-6, padB.getNorth() - padB.getSouth());
+            return { x: mx + rx * mw, y: my + ry * mh };
+        };
+
+        let bairroNome = '';
+        const bg = layersMap && layersMap['limite_bairros_ipm'];
+        if (bg && bg.eachLayer) {
+            bg.eachLayer(l => {
+                if (!l.feature || !l.feature.geometry) return;
+                const inside = pointInGeom(c.lat, c.lng, l.feature.geometry);
+                if (inside && !bairroNome) bairroNome = (l.feature.properties && l.feature.properties.Layer) || '';
+                const g = l.feature.geometry;
+                const polys = g.type === 'Polygon' ? [g.coordinates] : (g.type === 'MultiPolygon' ? g.coordinates : []);
+                if (!polys.length) return;
+                ctx.beginPath();
+                polys.forEach(rings => rings.forEach(ring => {
+                    ring.forEach((coord, idx) => {
+                        const pt = projMini(L.latLng(coord[1], coord[0]));
+                        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+                        else ctx.lineTo(pt.x, pt.y);
+                    });
+                    ctx.closePath();
+                }));
+                if (inside) {
+                    ctx.fillStyle = 'rgba(230, 57, 70, 0.25)';
+                    ctx.fill('evenodd');
+                } else if (!usedMiniMapProj) {
+                    ctx.fillStyle = '#f8fafc';
+                    ctx.fill('evenodd');
+                }
+                ctx.strokeStyle = '#0d3b66';
+                ctx.lineWidth = inside ? 1.6 : 0.85;
+                ctx.stroke();
+            });
+        }
+
+        // Retângulo vermelho de enquadramento + ponto central
+        const mb = map.getBounds();
+        const nw = projMini(mb.getNorthWest());
+        const se = projMini(mb.getSouthEast());
+        const rw = Math.max(6, se.x - nw.x);
+        const rh = Math.max(6, se.y - nw.y);
+        ctx.fillStyle = 'rgba(230, 57, 70, 0.20)';
+        ctx.strokeStyle = '#e63946';
+        ctx.lineWidth = 2;
+        ctx.fillRect(nw.x, nw.y, rw, rh);
+        ctx.strokeRect(nw.x, nw.y, rw, rh);
+
+        const cp = projMini(c);
+        ctx.beginPath();
+        ctx.arc(cp.x, cp.y, 3.8, 0, Math.PI * 2);
+        ctx.fillStyle = '#e63946';
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.restore();
+
+        // Legenda inferior do bairro
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x, y + titleH + mapH, w, capH);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(x, y + titleH + mapH);
+        ctx.lineTo(x + w, y + titleH + mapH);
+        ctx.stroke();
+        ctx.fillStyle = '#0d3b66';
+        ctx.font = '700 9.5px "Segoe UI", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const capTxt = bairroNome ? `Bairro: ${bairroNome}` : 'Matinhos - PR';
+        ctx.fillText(capTxt, x + w / 2, y + titleH + mapH + capH / 2 + 0.5, w - 8);
+
+        ctx.restore();
+        roundRectPath(ctx, x, y, w, totalH, 6);
+        ctx.strokeStyle = '#0d3b66';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawCroquiLegendOnCanvas(ctx, entries, pos, mapW, mapH, showMini) {
+        if (!entries || !entries.length) return;
+        const list = entries.slice(0, 14);
+        ctx.save();
+        ctx.font = '600 9.5px "Segoe UI", Arial, sans-serif';
+        const rowH = 14;
+        const pad = 8;
+        const headH = 17;
+        let maxTextW = 70;
+        list.forEach(it => {
+            maxTextW = Math.max(maxTextW, Math.min(205, Math.ceil(ctx.measureText(it.label).width)));
+        });
+        const boxW = Math.min(242, maxTextW + pad * 2 + 18);
+        const boxH = pad * 2 + headH + list.length * rowH;
+
+        let bx = 10, by = mapH - boxH - 10;
+        if (pos === 'tl') { bx = 10; by = 10; }
+        else if (pos === 'br') { bx = mapW - boxW - 10; by = showMini ? (mapH - 165 - boxH - 8) : (mapH - boxH - 10); }
+        by = Math.max(10, by);
+
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.2)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 2;
+        roundRectPath(ctx, bx, by, boxW, boxH, 6);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = '#0d3b66';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#0d3b66';
+        ctx.font = '800 10.5px "Segoe UI", Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText('Legenda', bx + pad, by + pad - 1);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bx + pad, by + pad + 13);
+        ctx.lineTo(bx + boxW - pad, by + pad + 13);
+        ctx.stroke();
+
+        ctx.font = '600 9.2px "Segoe UI", Arial, sans-serif';
+        ctx.textBaseline = 'middle';
+        list.forEach((it, idx) => {
+            const ry = by + pad + headH + idx * rowH + rowH / 2 - 1;
+            const sx = bx + pad, sy = ry - 4.5, sw = 12, sh = 9;
+            if (String(it.color).startsWith('linear-gradient')) {
+                const grd = ctx.createLinearGradient(sx, sy, sx + sw, sy + sh);
+                grd.addColorStop(0, '#72075e');
+                grd.addColorStop(0.5, '#ff7d00');
+                grd.addColorStop(1, '#437600');
+                ctx.fillStyle = grd;
+            } else {
+                ctx.fillStyle = it.color || '#64748b';
+            }
+            roundRectPath(ctx, sx, sy, sw, sh, 2);
+            ctx.fill();
+            if (it.border) {
+                ctx.strokeStyle = it.border;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+            ctx.fillStyle = '#0f172a';
+            let lbl = it.label || '';
+            const avail = boxW - pad * 2 - 17;
+            while (lbl.length > 6 && ctx.measureText(lbl).width > avail) {
+                lbl = lbl.slice(0, -2);
+            }
+            if (lbl !== it.label) lbl += '…';
+            ctx.fillText(lbl, sx + 17, ry + 0.5);
+        });
+        ctx.restore();
+    }
+
+    function drawCroquiLotsTableOnCanvas(ctx, lots, placeBottomLeft, mapH) {
+        if (!lots || !lots.length) return;
+        const totalVerts = lots.reduce((acc, it) => acc + (it.coords ? it.coords.length : 0), 0);
+        const showCoords = totalVerts > 0 && totalVerts <= 12;
+
+        const vRows = [];
+        if (showCoords) {
+            lots.forEach(it => {
+                (it.coords || []).forEach((c, i) => {
+                    vRows.push({
+                        color: it.color,
+                        tag: it.type === 'point' ? `P${c.v}` : `V${c.v}`,
+                        e: c.e.toFixed(2),
+                        n: c.n.toFixed(2),
+                        side: (it.type === 'lot' && it.sides && it.sides[i]) ? fmtDist(it.sides[i].d) : '—'
+                    });
+                });
+            });
+        }
+
+        const pad = 8;
+        const titleH = 16;
+        const sumRowH = 13.5;
+        const tblHeadH = showCoords ? 15 : 0;
+        const tblRowH = 12.5;
+        const boxW = showCoords ? 246 : 232;
+        const boxH = pad * 2 + titleH + lots.length * sumRowH + (showCoords ? (6 + tblHeadH + vRows.length * tblRowH) : 0);
+        const bx = 10;
+        const by = placeBottomLeft ? Math.max(10, mapH - boxH - 10) : 10;
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.22)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 2;
+        roundRectPath(ctx, bx, by, boxW, boxH, 6);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = '#0d3b66';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#0d3b66';
+        ctx.font = '800 10px "Segoe UI", Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText('Quadro Técnico — SIRGAS 2000 / UTM 22S', bx + pad, by + pad - 1);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bx + pad, by + pad + 12.5);
+        ctx.lineTo(bx + boxW - pad, by + pad + 12.5);
+        ctx.stroke();
+
+        let cy = by + pad + titleH;
+        lots.forEach(it => {
+            ctx.beginPath();
+            ctx.arc(bx + pad + 4, cy + 5.5, 4, 0, Math.PI * 2);
+            ctx.fillStyle = it.color || '#0284c7';
+            ctx.fill();
+            ctx.fillStyle = '#0f172a';
+            ctx.font = '700 8.8px "Segoe UI", Arial, sans-serif';
+            const lineTxt = it.type === 'point'
+                ? `${it.name}: E ${it.coords[0].e.toFixed(2)} · N ${it.coords[0].n.toFixed(2)}`
+                : `${it.name}: ${fmtArea(it.area)} · P=${fmtDist(it.perimeter)}`;
+            ctx.fillText(lineTxt, bx + pad + 12, cy + 1, boxW - pad * 2 - 13);
+            cy += sumRowH;
+        });
+
+        if (showCoords) {
+            cy += 4;
+            const cols = [bx + pad, bx + pad + 38, bx + pad + 106, bx + pad + 178];
+            ctx.fillStyle = '#f1f5f9';
+            ctx.fillRect(bx + pad - 2, cy, boxW - pad * 2 + 4, tblHeadH - 1);
+            ctx.fillStyle = '#0d3b66';
+            ctx.font = '800 8.3px Consolas, monospace';
+            ctx.fillText('Vért.', cols[0], cy + 2.5);
+            ctx.fillText('Este E (m)', cols[1], cy + 2.5);
+            ctx.fillText('Norte N (m)', cols[2], cy + 2.5);
+            ctx.fillText('Lado', cols[3], cy + 2.5);
+            cy += tblHeadH;
+
+            ctx.font = '600 8.2px Consolas, monospace';
+            vRows.forEach(r => {
+                ctx.strokeStyle = '#e2e8f0';
+                ctx.lineWidth = 0.7;
+                ctx.beginPath();
+                ctx.moveTo(bx + pad - 2, cy - 1);
+                ctx.lineTo(bx + boxW - pad + 2, cy - 1);
+                ctx.stroke();
+                ctx.fillStyle = r.color || '#0284c7';
+                ctx.fillText((lots.length > 1 ? '● ' : '') + r.tag, cols[0], cy + 1.5);
+                ctx.fillStyle = '#0f172a';
+                ctx.fillText(r.e, cols[1], cy + 1.5);
+                ctx.fillText(r.n, cols[2], cy + 1.5);
+                ctx.fillText(r.side, cols[3], cy + 1.5);
+                cy += tblRowH;
+            });
+        }
+        ctx.restore();
+    }
+
+    function renderFullCroquiCanvasSync(scale = 2.5, bmpMap = null) {
+        const fr = $('print-frame');
+        if (!fr || !window.map) return null;
+        const frRect = fr.getBoundingClientRect();
+        const mapRect = map.getContainer().getBoundingClientRect();
+        const sheetW = Math.max(320, Math.round(frRect.width));
+        const sheetH = Math.max(240, Math.round(frRect.height));
+        const headH = Math.max(48, Math.round(mapRect.top - frRect.top));
+        const mapW = Math.max(200, Math.round(mapRect.width));
+        const mapH = Math.max(150, Math.round(mapRect.height));
+        const footY = headH + mapH;
+        const footH = Math.max(20, sheetH - footY);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(sheetW * scale);
+        canvas.height = Math.round(sheetH * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
+
+        // Fundo branco da folha
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, sheetW, sheetH);
+
+        const showDims = $('pr-show-dims') ? $('pr-show-dims').checked : !!state.showLotDims;
+        const showLeg = $('pr-legend') ? $('pr-legend').checked : true;
+        const legPos = $('pr-legend-pos') ? $('pr-legend-pos').value : 'bl';
+        const showVTable = $('pr-show-vtable') ? $('pr-show-vtable').checked : true;
+        const showMini = $('pr-show-minimap') ? $('pr-show-minimap').checked : true;
+
+        const entries = legendEntries();
+        const lots = collectCroquiLots();
+        const gs = getGraphicScaleSpec();
+        const sbx = Math.round((mapW - gs.totalPx) / 2);
+        const sby = mapH - 28;
+
+        // Caixas reservadas dos painéis do croqui para evitar que rótulos/cotas entrem debaixo do Quadro Técnico, Legenda ou Mini-mapa
+        const hudBoxes = [
+            { x1: mapW - 48, y1: 6, x2: mapW - 6, y2: 48 }, // Rosa dos Ventos
+            { x1: sbx - 12, y1: sby - 8, x2: sbx + gs.totalPx + 12, y2: mapH } // Escala Gráfica
+        ];
+        if (showMini) {
+            hudBoxes.push({ x1: mapW - 186, y1: mapH - 166, x2: mapW, y2: mapH });
+        }
+        if (showLeg && entries.length) {
+            const lCount = Math.min(14, entries.length);
+            const lBoxW = 246;
+            const lBoxH = 16 + 17 + lCount * 14 + 6;
+            let lbx = 8, lby = mapH - lBoxH - 8;
+            if (legPos === 'tl') { lbx = 8; lby = 8; }
+            else if (legPos === 'br') { lbx = mapW - lBoxW - 8; lby = showMini ? (mapH - 165 - lBoxH - 6) : (mapH - lBoxH - 8); }
+            hudBoxes.push({ x1: lbx, y1: Math.max(6, lby), x2: lbx + lBoxW, y2: Math.max(6, lby) + lBoxH });
+        }
+        if (showVTable && lots.length) {
+            const totalVerts = lots.reduce((acc, it) => acc + (it.coords ? it.coords.length : 0), 0);
+            const showCoords = totalVerts > 0 && totalVerts <= 12;
+            const tBoxW = (showCoords ? 246 : 232) + 8;
+            const tBoxH = 16 + 16 + lots.length * 13.5 + (showCoords ? (6 + 15 + totalVerts * 12.5) : 0) + 8;
+            const placeBL = !!(showLeg && entries.length && legPos === 'tl');
+            const tby = placeBL ? Math.max(6, mapH - tBoxH - 8) : 6;
+            hudBoxes.push({ x1: 6, y1: tby, x2: 10 + tBoxW, y2: tby + tBoxH });
+        }
+
+        // 1. Área do Mapa (recortada exatamente em 0, headH, mapW, mapH)
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, headH, mapW, mapH);
+        ctx.clip();
+        ctx.translate(0, headH);
+
+        renderMapAreaToCanvas(ctx, mapRect, mapW, mapH, bmpMap, showDims, hudBoxes);
+
+        // Rosa dos Ventos (Norte)
+        const nx = mapW - 27, ny = 27;
+        ctx.save();
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.22)';
+        ctx.shadowBlur = 5;
+        ctx.beginPath();
+        ctx.arc(nx, ny, 17, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = '#0d3b66';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#0d3b66';
+        ctx.font = '800 9.5px "Segoe UI", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('N', nx, ny - 6.5);
+        ctx.beginPath();
+        ctx.moveTo(nx, ny - 1);
+        ctx.lineTo(nx + 4.5, ny + 10);
+        ctx.lineTo(nx, ny + 7.2);
+        ctx.lineTo(nx - 4.5, ny + 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Escala Gráfica Métrica (centro inferior)
+        ctx.save();
+        roundRectPath(ctx, sbx - 7, sby - 4, gs.totalPx + 14, 22, 4);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.fill();
+        ctx.strokeStyle = '#0d3b66';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 8.5px "Segoe UI", Arial, sans-serif';
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+        ctx.fillText('0', sbx, sby - 2);
+        ctx.textAlign = 'center';
+        ctx.fillText(gs.midLabel, sbx + gs.segPx, sby - 2);
+        ctx.textAlign = 'right';
+        ctx.fillText(gs.unitLabel, sbx + gs.totalPx, sby - 2);
+        ctx.fillStyle = '#0d3b66';
+        ctx.fillRect(sbx, sby + 9, gs.segPx, 5);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(sbx + gs.segPx, sby + 9, gs.segPx, 5);
+        ctx.strokeStyle = '#0d3b66';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sbx, sby + 9, gs.totalPx, 5);
+        ctx.restore();
+
+        // Legenda, Quadro Técnico e Mini-mapa
+        if (showLeg && entries.length) {
+            drawCroquiLegendOnCanvas(ctx, entries, legPos, mapW, mapH, showMini);
+        }
+        if (showVTable && lots.length) {
+            const placeBL = !!(showLeg && entries.length && legPos === 'tl');
+            drawCroquiLotsTableOnCanvas(ctx, lots, placeBL, mapH);
+        }
+        if (showMini) {
+            drawCroquiMinimapOnCanvas(ctx, mapW - 180, mapH - 161, 170);
+        }
+
+        ctx.restore();
+
+        // Moldura externa da área do mapa
+        ctx.save();
+        ctx.strokeStyle = '#0d3b66';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(1, headH, mapW - 2, mapH);
+        ctx.restore();
+
+        // 2. Cabeçalho Institucional (.pf-head)
+        const title = ($('pr-title') && $('pr-title').value.trim()) ? $('pr-title').value.trim() : 'Geoportal de Matinhos';
+        const sub = ($('pr-sub') && $('pr-sub').value.trim()) ? $('pr-sub').value.trim() : 'Croqui de Localização e Consulta Territorial';
+        const who = GeoAuth.isStaff() ? `Servidor: ${GeoAuth.email()} (Uso Interno)` : 'Consulta Pública';
+        const scaleTxt = getApproxScale();
+
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, sheetW, headH);
+        ctx.fillStyle = '#0d3b66';
+        ctx.fillRect(0, headH - 3, sheetW, 3);
+
+        // Logo no canto superior direito
+        const logoImg = document.querySelector('.pf-logo-img') || document.querySelector('.brand-logo');
+        let logoCardW = 0;
+        if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
+            const cardH = Math.min(52, headH - 12);
+            const imgH = cardH - 6;
+            const imgW = Math.round(imgH * (logoImg.naturalWidth / logoImg.naturalHeight));
+            logoCardW = imgW + 12;
+            const lx = sheetW - 14 - logoCardW;
+            const ly = Math.round((headH - 3 - cardH) / 2);
+            roundRectPath(ctx, lx, ly, logoCardW, cardH, 6);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            try {
+                ctx.drawImage(logoImg, lx + 6, ly + 3, imgW, imgH);
+            } catch (_) {}
+        }
+
+        const metaRightX = sheetW - 14 - (logoCardW ? logoCardW + 10 : 0);
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#0d3b66';
+        ctx.font = '800 11.5px "Segoe UI", Arial, sans-serif';
+        ctx.fillText('PREFEITURA MUNICIPAL DE MATINHOS', metaRightX, Math.max(6, Math.round(headH * 0.14)));
+        ctx.fillStyle = '#00796b';
+        ctx.font = '700 10.5px "Segoe UI", Arial, sans-serif';
+        ctx.fillText('Secretaria Municipal de Urbanismo e Planejamento Urbano', metaRightX, Math.max(20, Math.round(headH * 0.40)));
+        ctx.fillStyle = '#334155';
+        ctx.font = '600 9.5px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(`${new Date().toLocaleDateString('pt-BR')} • ${who} • Escala aprox. ${scaleTxt}`, metaRightX, Math.max(34, Math.round(headH * 0.66)));
+
+        const maxLeftW = Math.max(160, metaRightX - 315);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#0d3b66';
+        ctx.font = '800 17px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(title, 14, Math.max(8, Math.round(headH * 0.17)), maxLeftW);
+        ctx.fillStyle = '#475569';
+        ctx.font = '600 11px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(sub, 14, Math.max(30, Math.round(headH * 0.56)), maxLeftW);
+        ctx.restore();
+
+        // 3. Rodapé (.pf-foot)
+        const c = (state.printLock && state.printLock.center) ? state.printLock.center : map.getCenter();
+        const u = toUTM22S(c.lat, c.lng);
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, footY, sheetW, footH);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, footY);
+        ctx.lineTo(sheetW, footY);
+        ctx.stroke();
+
+        const fyMid = footY + footH / 2 + 0.5;
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 9.5px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(`SIRGAS 2000 • Centro do Croqui: UTM 22S E ${u.x} m, N ${u.y} m (${c.lat.toFixed(5)}°, ${c.lng.toFixed(5)}°)`, 10, fyMid);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#475569';
+        ctx.font = '600 9.5px "Segoe UI", Arial, sans-serif';
+        ctx.fillText('Geoportal Oficial de Matinhos • Documento informativo', sheetW - 10, fyMid);
+        ctx.restore();
+
+        return canvas;
+    }
+
+    async function renderFullCroquiCanvas(scale = 2.5) {
+        if (!window.map) return null;
+        map.stop();
+        await waitForMapTilesSettled(700);
+        const mapRect = map.getContainer().getBoundingClientRect();
+        const bmpMap = await preloadUncleanTileBitmaps(mapRect);
+        return renderFullCroquiCanvasSync(scale, bmpMap);
+    }
+
+    function mountPrintRasterDataUrl(dataUrl) {
+        let rs = $('print-raster-sheet');
+        if (!rs) {
+            rs = document.createElement('div');
+            rs.id = 'print-raster-sheet';
+            rs.innerHTML = '<img id="print-raster-img" alt="Croqui de Impressão - Geoportal de Matinhos">';
+            document.body.appendChild(rs);
+        }
+        const img = $('print-raster-img');
+        if (img) img.src = dataUrl;
+        document.body.classList.add('print-raster-ready');
+        return img;
     }
 
     async function doPrint() {
-        const c = (state.printLock && state.printLock.center) ? L.latLng(state.printLock.center.lat, state.printLock.center.lng) : map.getCenter();
-        const z = (state.printLock && state.printLock.zoom != null) ? state.printLock.zoom : map.getZoom();
-        state.printLock = { center: c, zoom: z };
+        const fr = $('print-frame');
+        if (!fr || !window.map) return;
+
+        const c = map.getCenter();
+        const z = map.getZoom();
+        state.printLock = { center: L.latLng(c.lat, c.lng), zoom: z };
 
         const dims = getPaperDimsMM();
         let st = $('print-page-style');
         if (!st) { st = document.createElement('style'); st.id = 'print-page-style'; document.head.appendChild(st); }
-        st.textContent = `@page { size: ${dims.paper} ${dims.orient}; margin: 8mm; }`;
+        st.textContent = `@page { size: ${dims.paper} ${dims.orient}; margin: 6mm; }`;
 
-        const root = document.documentElement;
-        root.style.setProperty('--pr-w', dims.w + 'mm');
-        root.style.setProperty('--pr-h', dims.h + 'mm');
-        root.style.setProperty('--pr-head-h', dims.head + 'mm');
-        root.style.setProperty('--pr-foot-h', dims.foot + 'mm');
-
-        refreshPrintFrameContent();
-
-        // Aguarda o carregamento dos mapas do mini mapa de referência antes de imprimir
-        await new Promise(res => {
-            const t = state.printMiniTiles;
-            if (t && t._loading) {
-                const to = setTimeout(res, 3500);
-                t.once('load', () => { clearTimeout(to); setTimeout(res, 200); });
-            } else setTimeout(res, 700);
-        });
-
-        // Disparo limpo da janela nativa de impressão do navegador
-        window.print();
+        toast('Preparando croqui 1:1 para impressão / PDF...', 'info', 1800);
+        state.isPrintingNow = true;
+        try {
+            const canvas = await renderFullCroquiCanvas(3.0);
+            if (canvas) {
+                const img = mountPrintRasterDataUrl(canvas.toDataURL('image/png'));
+                if (img && img.decode) {
+                    try { await img.decode(); } catch (_) {}
+                }
+            }
+            await new Promise(r => setTimeout(r, 60));
+            window.print();
+        } catch (err) {
+            console.error('Erro ao preparar impressão do croqui:', err);
+            window.print();
+        } finally {
+            setTimeout(() => { state.isPrintingNow = false; }, 400);
+        }
     }
 
     async function downloadCroquiImage() {
-        if (typeof html2canvas === 'undefined') {
-            toast('Biblioteca de captura gráfica não carregada.', 'err');
-            return;
-        }
         const fr = $('print-frame');
         if (!fr) {
             toast('Abra o painel de impressão para visualizar o croqui.', 'err');
             return;
         }
-        toast('Preparando imagem do croqui (PNG)...', 'info', 2000);
+        toast('Gerando imagem do croqui em alta resolução (PNG)...', 'info', 2000);
         try {
-            refreshPrintFrameContent();
-            const wrap = document.querySelector('.main-wrapper') || document.body;
-            const canvas = await html2canvas(wrap, {
-                useCORS: true,
-                scale: 2,
-                logging: false,
-                ignoreElements: el => {
-                    return el.classList.contains('sidebar') ||
-                           el.classList.contains('tools-dock') ||
-                           el.id === 'tool-panels' ||
-                           el.id === 'floating-layers-btn' ||
-                           el.classList.contains('map-floating-drawer-btn') ||
-                           el.classList.contains('toast-box') ||
-                           el.classList.contains('pf-screen-banner') ||
-                           el.classList.contains('leaflet-control-container');
-                }
-            });
-            const link = document.createElement('a');
-            link.download = `croqui_matinhos_${new Date().toISOString().slice(0, 10)}.png`;
-            link.href = canvas.toDataURL('image/png');
-            link.click();
-            toast('Imagem do croqui baixada com sucesso!', 'ok');
+            const canvas = await renderFullCroquiCanvas(2.5);
+            if (!canvas) throw new Error('Falha ao compor o canvas do croqui.');
+            canvas.toBlob(blob => {
+                if (!blob) { toast('Falha ao codificar PNG do croqui.', 'err'); return; }
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.download = `croqui_matinhos_${new Date().toISOString().slice(0, 10)}.png`;
+                link.href = url;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 4000);
+                toast('Imagem do croqui baixada com sucesso (alinhamento 1:1)!', 'ok', 3200);
+            }, 'image/png');
         } catch (err) {
             console.error('Erro na exportação PNG:', err);
-            toast('Para salvar com alta fidelidade, use "Imprimir / Salvar como PDF".', 'info', 4000);
+            toast('Não foi possível exportar o PNG do croqui.', 'err', 4000);
         }
     }
 
@@ -3173,7 +4745,63 @@ const GeoTools = (() => {
         };
     }
 
+    function getRestrictedPolygonStyle(feature, def) {
+        if (!def || !def.categorized_by || !Array.isArray(def.categories) || !def.categories.length) {
+            return genericStyle(def || {});
+        }
+        const props = (feature && feature.properties) ? feature.properties : {};
+        const val = props[def.categorized_by];
+        const cat = def.categories.find(c => c.value !== null && c.value === val)
+            || def.categories.find(c => c.value === null);
+        const fillColor = (cat && cat.color) ? cat.color : (def.fillColor || '#94a3b8');
+        const strokeColor = (cat && cat.stroke) ? cat.stroke : (def.color || '#232323');
+        let fillOpacity = def.fillOpacity != null ? def.fillOpacity : 0.65;
+        let strokeOpacity = 0.85;
+        let weight = def.weight != null ? def.weight : 1.1;
+
+        if (def.is_zoneamento) {
+            const slider = $('opacity-slider');
+            if (slider) {
+                const v = parseInt(slider.value, 10);
+                if (!isNaN(v)) fillOpacity = v / 100;
+            }
+            const sel = $('zone-filter-select');
+            const zf = sel ? sel.value : 'ALL';
+            if (zf && zf !== 'ALL') {
+                if (val === zf) {
+                    weight = 2.6;
+                    strokeOpacity = 1;
+                    fillOpacity = Math.min(0.88, fillOpacity + 0.15);
+                } else {
+                    fillOpacity = 0.06;
+                    strokeOpacity = 0.16;
+                    weight = 0.6;
+                }
+            }
+        }
+        return {
+            color: strokeColor,
+            weight,
+            opacity: strokeOpacity,
+            dashArray: def.dashArray || null,
+            fill: def.fill !== false,
+            fillColor,
+            fillOpacity
+        };
+    }
+
+    window.refreshRestrictedZoningStyle = function () {
+        state.restrictedDefsById.forEach((def, id) => {
+            if (def && def.is_zoneamento && layersMap[id] && layersMap[id].setStyle) {
+                layersMap[id].setStyle(feature => getRestrictedPolygonStyle(feature, def));
+            }
+        });
+    };
+
     function buildBadgeStyle(def) {
+        if (def.is_zoneamento) {
+            return 'background: linear-gradient(135deg, #72075e 0%, #ef26b7 28%, #ff7d00 58%, #f4d306 80%, #437600 100%); border: 1.5px solid #232323;';
+        }
         if (def.type === 'line' && def.categories && def.categories.length) {
             const cols = def.categories.filter(c => c.value !== null && c.color).slice(0, 5).map(c => c.color);
             if (cols.length >= 2) {
@@ -3191,7 +4819,15 @@ const GeoTools = (() => {
     }
 
     function buildLineLegendHTML(def) {
-        if (def.type !== 'line' || !def.categories || !def.categories.length) return '';
+        if (!def.categories || !def.categories.length) return '';
+        if (def.type === 'polygon' && def.is_zoneamento) {
+            const items = def.categories.map(c => {
+                const shortLbl = String(c.label || c.value || '').split(' - ')[0];
+                return `<span class="line-legend-item" title="${esc(c.label || c.value || '')}"><i class="line-sw" style="width:10px;height:10px;border-radius:2px;background:${esc(c.color)};border:1px solid rgba(15,23,42,0.45);"></i>${esc(shortLbl)}</span>`;
+            });
+            return `<span class="line-legend">${items.join('')}</span>`;
+        }
+        if (def.type !== 'line') return '';
         const items = def.categories
             .filter(c => c.value !== null || c.label)
             .map(c => {
@@ -3242,8 +4878,16 @@ const GeoTools = (() => {
             <span class="badge-staff">ATIVO</span>`;
         wrapper.appendChild(banner);
 
-        // Agrupar camadas por projeto (Malha Viária Revisada primeiro, depois REURB / Internas)
+        // Agrupar camadas por projeto (Zoneamento Revisado e Malha Viária Revisada primeiro, depois REURB / Internas)
         const defaultProjects = [
+            {
+                id: 'Projeto_Zoneamento_REVISAO',
+                title: 'Zoneamento — Revisão Técnica (R02)',
+                subtitle: 'Projeto de Revisão R02 · Análise exclusiva do corpo técnico',
+                badge: 'EM REVISÃO',
+                icon: 'fa-layer-group',
+                notice: 'Proposta de revisão do Zoneamento e Uso do Solo (R02) para análise técnica interna. O zoneamento vigente permanece mantido e ativo para consulta pública e comparação.'
+            },
             {
                 id: 'Projeto_Viario_REVISAO',
                 title: 'Malha Viária — Revisão Técnica',
@@ -3281,20 +4925,24 @@ const GeoTools = (() => {
                 badge: 'INTERNO',
                 icon: 'fa-user-shield'
             };
+            const isZoneRev = pid === 'Projeto_Zoneamento_REVISAO';
             const isViarioRev = pid === 'Projeto_Viario_REVISAO';
-            const contentId = isViarioRev ? 'group-restrito-viario' : ('group-restrito-' + pid.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+            const isReviewGroup = isZoneRev || isViarioRev;
+            const contentId = isZoneRev
+                ? 'group-restrito-zoneamento'
+                : (isViarioRev ? 'group-restrito-viario' : ('group-restrito-' + pid.toLowerCase().replace(/[^a-z0-9]+/g, '-')));
 
             const group = document.createElement('div');
-            group.className = 'layer-group restricted-group ' + (isViarioRev ? 'restricted-viario-group' : 'restricted-reurb-group');
+            group.className = 'layer-group restricted-group ' + (isReviewGroup ? 'restricted-viario-group' : 'restricted-reurb-group');
             group.setAttribute('data-group-container', contentId);
 
             const iconClass = meta.icon === 'fa-road-circle-check' ? 'fa-road' : (meta.icon || 'fa-user-shield');
-            const badgeClass = isViarioRev ? 'badge-review' : 'badge-staff';
+            const badgeClass = isReviewGroup ? 'badge-review' : 'badge-staff';
 
             group.innerHTML = `
                 <div class="group-header" data-toggle="${esc(contentId)}">
                     <div class="group-header-left">
-                        <i class="fa-solid ${esc(iconClass)} group-ico" style="color: ${isViarioRev ? '#b45309' : '#15803d'};"></i>
+                        <i class="fa-solid ${esc(iconClass)} group-ico" style="color: ${isReviewGroup ? '#b45309' : '#15803d'};"></i>
                         <div>
                             <div class="group-title-text">${esc(meta.title)} <small class="${badgeClass}">${esc(meta.badge || 'INTERNO')}</small></div>
                             <div class="group-subtitle-text">${esc(meta.subtitle || '')}</div>
@@ -3302,10 +4950,10 @@ const GeoTools = (() => {
                     </div>
                     <div class="group-header-right">
                         <span class="group-count-pill" id="count-${esc(contentId)}">0/${groupDefs.length}</span>
-                        <i class="fa-solid fa-chevron-${isViarioRev ? 'down' : 'right'} toggle-icon"></i>
+                        <i class="fa-solid fa-chevron-${isReviewGroup ? 'down' : 'right'} toggle-icon"></i>
                     </div>
                 </div>
-                <div class="group-content" id="${esc(contentId)}" style="display: ${isViarioRev ? 'block' : 'none'};"></div>`;
+                <div class="group-content" id="${esc(contentId)}" style="display: ${isReviewGroup ? 'block' : 'none'};"></div>`;
 
             const content = group.querySelector('.group-content');
 
@@ -3487,15 +5135,20 @@ const GeoTools = (() => {
                 window.registerViarioIndex(def.id, 'restrito:' + def.file, data);
             }
         } else {
+            const polyRenderer = (def.is_zoneamento || (data && data.features && data.features.length > 300))
+                ? L.canvas({ padding: 0.5 })
+                : undefined;
             group = L.geoJSON(data, {
-                style: genericStyle(def),
+                ...(polyRenderer ? { renderer: polyRenderer } : {}),
+                style: feature => getRestrictedPolygonStyle(feature, def),
                 onEachFeature: (feature, layer) => {
                     layer.layerDef = def;
                     const p = feature.properties || {};
                     const areaTxt = p.area_km2 != null
                         ? ` · ${Number(p.area_km2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} km²`
                         : (p.area_m2 ? ` · ${Number(p.area_m2).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m² (${Number(p.area_ha || (p.area_m2 / 10000)).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha)` : '');
-                    layer.bindTooltip(`<i class="fa-solid fa-lock"></i> <b>${esc(featureName(p, def))}</b>${areaTxt}`, { sticky: true });
+                    const macroTxt = (def.is_zoneamento && p.macrozona) ? ` <span style="opacity:.85;">(${esc(p.macrozona)})</span>` : '';
+                    layer.bindTooltip(`<i class="fa-solid fa-lock"></i> <b>${esc(featureName(p, def))}</b>${macroTxt}${areaTxt}`, { sticky: true });
                     setupFeatureInteractions(feature, layer, def);
                 }
             });
@@ -3516,7 +5169,7 @@ const GeoTools = (() => {
         const p = (async () => {
             if (!def.file) return layersMap[def.id] || null;
             if (!state.restrictedFilePromises.has(def.file)) {
-                const preferLocal = /^viario_rev_/i.test(def.file);
+                const preferLocal = /^(viario_rev_|zon_rev_)/i.test(def.file);
                 const fp = GeoAuth.fetchJSON(def.file, { preferLocal }).catch(err => {
                     state.restrictedFilePromises.delete(def.file);
                     throw err;
@@ -3635,8 +5288,8 @@ const GeoTools = (() => {
         if (window.updateLayerCounters) window.updateLayerCounters();
 
         // 4. Pré-carregar em segundo plano (primeiro arquivos leves, depois arquivos maiores)
-        const lightDefs = bucketDefs.filter(d => !/infraestrutura|eixos_base/i.test(d.file || ''));
-        const heavyDefs = bucketDefs.filter(d => /infraestrutura|eixos_base/i.test(d.file || ''));
+        const lightDefs = bucketDefs.filter(d => !/infraestrutura|eixos_base|r02_zoneamento|r02_quadras/i.test(d.file || ''));
+        const heavyDefs = bucketDefs.filter(d => /infraestrutura|eixos_base|r02_zoneamento|r02_quadras/i.test(d.file || ''));
         Promise.allSettled(lightDefs.map(d => ensureRestrictedLayerLoaded(d, seq).catch(e => console.warn('Camada restrita ausente:', d.id, e))));
         setTimeout(() => {
             if (seq === state.restrictedLoadSeq && GeoAuth.isStaff()) {

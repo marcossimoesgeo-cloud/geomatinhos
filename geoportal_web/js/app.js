@@ -199,19 +199,19 @@ function initGeoportal() {
     // Fabrica de TileLayers — cria uma nova instancia para cada seleção
     const BASEMAP_DEFS = {
         googleSat: () => L.tileLayer('https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
-            maxZoom: 21, maxNativeZoom: 20, attribution: '&copy; Google Satellite'
+            maxZoom: 21, maxNativeZoom: 20, crossOrigin: 'anonymous', attribution: '&copy; Google Satellite'
         }),
         esri: () => L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-            maxZoom: 21, maxNativeZoom: 19, attribution: '&copy; Esri World Imagery'
+            maxZoom: 21, maxNativeZoom: 19, crossOrigin: 'anonymous', attribution: '&copy; Esri World Imagery'
         }),
         osm: () => L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 21, maxNativeZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+            maxZoom: 21, maxNativeZoom: 19, crossOrigin: 'anonymous', attribution: '&copy; OpenStreetMap contributors'
         }),
         topo: () => L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-            maxZoom: 21, maxNativeZoom: 17, attribution: '&copy; OpenTopoMap'
+            maxZoom: 21, maxNativeZoom: 17, crossOrigin: 'anonymous', attribution: '&copy; OpenTopoMap'
         }),
         carto: () => L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-            maxZoom: 21, maxNativeZoom: 19, attribution: '&copy; CARTO Positron'
+            maxZoom: 21, maxNativeZoom: 19, crossOrigin: 'anonymous', attribution: '&copy; CARTO Positron'
         }),
         ortofoto: () => new OrthoCutoutTileLayer('https://storage.googleapis.com/xskylab-gaia/TMS/AEROLEVANTAMENTO/2025/MATINHOS_ORTOMOSAICO_PR1/color/MATINHOS_ORTOMOSAICO_PR1.tms/{z}/{x}/{y}.png', {
             maxZoom: 21,
@@ -395,6 +395,7 @@ function initGeoportal() {
 
     // Grupo para medição
     measureLayerGroup = L.layerGroup().addTo(map);
+    window.measureLayerGroup = measureLayerGroup;
 
     // 3. Configurar Eventos da Interface
     setupUIEvents();
@@ -432,6 +433,7 @@ function setupUIEvents() {
             const content = document.getElementById(contentId);
             const icon = header.querySelector('.toggle-icon');
             const keepOpen = content && (
+                contentId === 'group-restrito-zoneamento' ||
                 contentId === 'group-restrito-viario' ||
                 !!content.querySelector('input[type="checkbox"]:checked')
             );
@@ -515,6 +517,9 @@ function setupUIEvents() {
         opacityVal.textContent = val + '%';
         if (layersMap['zoneamento_corrigido']) {
             layersMap['zoneamento_corrigido'].setStyle(feature => getZoneFeatureStyle(feature));
+        }
+        if (typeof window.refreshRestrictedZoningStyle === 'function') {
+            window.refreshRestrictedZoningStyle();
         }
     });
 
@@ -904,7 +909,9 @@ function updatePlantaLabels() {
                 iconSize: [0, 0],
                 iconAnchor: [0, 0]
             });
-            L.marker(center, { icon, interactive: false }).addTo(plantaLabelGroup);
+            const mk = L.marker(center, { icon, interactive: false });
+            mk._labelMeta = { text: cod, angle: 0, yOffset: 0, fontSize, isPlanta: true };
+            mk.addTo(plantaLabelGroup);
         });
     });
 
@@ -1426,7 +1433,9 @@ function updateViarioLabels() {
             iconAnchor: [0, 0]
         });
 
-        L.marker(latlng, { icon: icon, interactive: false }).addTo(viarioLabelGroup);
+        const mk = L.marker(latlng, { icon: icon, interactive: false });
+        mk._labelMeta = { text: item.name, angle, yOffset, fontSize, isPlanta: false };
+        mk.addTo(viarioLabelGroup);
     }
 }
 
@@ -2454,9 +2463,10 @@ function applyZoneFilter(zoneKey, shouldZoom) {
         resetBtn.style.display = currentZoneFilter === 'ALL' ? 'none' : 'inline-flex';
     }
 
-    // Se filtrou uma zona específica e a camada de zoneamento está desligada, liga automaticamente!
+    // Se filtrou uma zona específica e nenhuma camada de zoneamento está ligada, liga a vigente automaticamente
     const zCb = document.getElementById('layer-zoneamento_corrigido');
-    if (currentZoneFilter !== 'ALL' && zCb && !zCb.checked) {
+    const revZCb = document.getElementById('layer-restrito_zon_rev_r02_zoneamento');
+    if (currentZoneFilter !== 'ALL' && zCb && !zCb.checked && !(revZCb && revZCb.checked)) {
         zCb.checked = true;
         zCb.dispatchEvent(new Event('change'));
     }
@@ -2471,6 +2481,10 @@ function applyZoneFilter(zoneKey, shouldZoom) {
             actSpan.textContent = isCurrent ? 'Isolada ✓' : 'Isolar';
         }
     });
+
+    if (typeof window.refreshRestrictedZoningStyle === 'function') {
+        window.refreshRestrictedZoningStyle();
+    }
 
     const zLayer = layersMap['zoneamento_corrigido'];
     if (zLayer) {
