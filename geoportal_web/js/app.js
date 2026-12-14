@@ -435,6 +435,7 @@ function setupUIEvents() {
             const keepOpen = content && (
                 contentId === 'group-restrito-zoneamento' ||
                 contentId === 'group-restrito-viario' ||
+                contentId.startsWith('subgroup-') ||
                 !!content.querySelector('input[type="checkbox"]:checked')
             );
             if (keepOpen) {

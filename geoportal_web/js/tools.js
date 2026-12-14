@@ -15,6 +15,8 @@ const GeoTools = (() => {
         restrictedGroupEl: null,
         restrictedLoadSeq: 0,
         restrictedDefsById: new Map(),
+        restrictedActive: new Set(),
+        restrictedZoomHooked: false,
         restrictedFilePromises: new Map(),
         restrictedLayerPromises: new Map(),
         drawnItems: null,
@@ -4804,6 +4806,15 @@ const GeoTools = (() => {
         if (def.is_zoneamento) {
             return 'background: linear-gradient(135deg, #72075e 0%, #ef26b7 28%, #ff7d00 58%, #f4d306 80%, #437600 100%); border: 1.5px solid #232323;';
         }
+        if (def.type === 'point') {
+            if (def.marker_shape === 'triangle') {
+                return `background: ${esc(def.color || '#139b48')}; clip-path: polygon(50% 8%, 95% 92%, 5% 92%); border: none;`;
+            }
+            return `background: ${esc(def.color || '#139b48')}; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px ${esc(def.color || '#139b48')};`;
+        }
+        if (def.type === 'label') {
+            return 'background: #ffffff; border: 1.5px dashed #475569; color: #0f172a; font-size: 9px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center;';
+        }
         if (def.type === 'line' && def.categories && def.categories.length) {
             const cols = def.categories.filter(c => c.value !== null && c.color).slice(0, 5).map(c => c.color);
             if (cols.length >= 2) {
@@ -4814,10 +4825,15 @@ const GeoTools = (() => {
             }
         }
         if (def.type === 'line') {
-            return `background: ${esc(def.color || '#16a34a')}; height: 6px; align-self: center;`;
+            const isDash = !!def.dashArray;
+            if (isDash) {
+                return `background: transparent; height: 0; align-self: center; border-top: 3px dashed ${esc(def.color === '#ffffff' ? '#475569' : (def.color || '#16a34a'))};`;
+            }
+            return `background: ${esc(def.color || '#16a34a')}; height: 5px; align-self: center; border: 1px solid rgba(15,23,42,0.25);`;
         }
         const borderStyle = def.dashArray ? 'dashed' : 'solid';
-        return `background:${esc(def.fillColor || def.color || '#16a34a')};border:2px ${borderStyle} ${esc(def.color || '#14532d')};`;
+        const bg = def.fill === false ? 'transparent' : esc(def.fillColor || def.color || '#16a34a');
+        return `background:${bg};border:2px ${borderStyle} ${esc(def.color || '#14532d')};`;
     }
 
     function buildLineLegendHTML(def) {
@@ -4966,22 +4982,27 @@ const GeoTools = (() => {
                 content.appendChild(noticeEl);
             }
 
-            groupDefs.forEach(def => {
+            const buildLayerRow = (def) => {
                 const item = document.createElement('div');
                 item.className = 'layer-item';
                 item.setAttribute('data-layer-row', def.id);
                 const legendHtml = buildLineLegendHTML(def);
                 const descHtml = def.desc ? `<span class="layer-desc-sub">${esc(def.desc)}</span>` : '';
+                const zoomHintHtml = def.min_zoom
+                    ? `<span class="layer-zoom-hint"><i class="fa-solid fa-eye"></i> Visível a partir do zoom ${def.min_zoom}</span>`
+                    : '';
                 const labelBtnHtml = def.supports_labels
                     ? `<button type="button" class="btn-label-layer" data-label-layer="${esc(def.id)}" title="Mostrar/ocultar rótulos dos nomes das vias"><i class="fa-solid fa-tag"></i></button>`
                     : '';
+                const badgeInner = def.type === 'label' ? 'Aa' : '';
 
                 item.innerHTML = `
                     <label class="layer-label" for="layer-${esc(def.id)}">
-                        <span class="layer-badge" style="${buildBadgeStyle(def)}"></span>
+                        <span class="layer-badge" style="${buildBadgeStyle(def)}">${badgeInner}</span>
                         <div class="layer-text-wrap">
                             <span class="layer-name"><i class="fa-solid fa-lock lock-ico"></i> ${esc(def.title || def.id)}</span>
                             ${descHtml}
+                            ${zoomHintHtml}
                             ${legendHtml}
                         </div>
                     </label>
@@ -4995,8 +5016,50 @@ const GeoTools = (() => {
                             <span class="slider"></span>
                         </label>
                     </div>`;
-                content.appendChild(item);
-            });
+                return item;
+            };
+
+            if (Array.isArray(meta.subgroups) && meta.subgroups.length) {
+                const subMap = new Map();
+                meta.subgroups.forEach(sg => subMap.set(sg.id, { meta: sg, defs: [] }));
+                const ungrouped = [];
+                groupDefs.forEach(def => {
+                    if (def.subgroup && subMap.has(def.subgroup)) subMap.get(def.subgroup).defs.push(def);
+                    else ungrouped.push(def);
+                });
+
+                subMap.forEach(({ meta: sg, defs: sgDefs }) => {
+                    if (!sgDefs.length) return;
+                    const sgId = 'subgroup-' + sg.id.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                    const openDef = sg.open_default !== false;
+                    const subEl = document.createElement('div');
+                    subEl.className = 'restricted-subgroup';
+                    subEl.setAttribute('data-group-container', sgId);
+                    subEl.innerHTML = `
+                        <div class="subgroup-header" data-toggle="${esc(sgId)}">
+                            <div class="subgroup-header-left">
+                                <i class="fa-solid ${esc(sg.icon || 'fa-folder-open')} subgroup-ico"></i>
+                                <span class="subgroup-title">${esc(sg.title)}</span>
+                            </div>
+                            <div class="subgroup-header-right">
+                                <span class="group-count-pill" id="count-${esc(sgId)}">0/${sgDefs.length}</span>
+                                <i class="fa-solid fa-chevron-${openDef ? 'down' : 'right'} toggle-icon"></i>
+                            </div>
+                        </div>
+                        <div class="subgroup-content" id="${esc(sgId)}" style="display: ${openDef ? 'block' : 'none'};"></div>`;
+                    const subContent = subEl.querySelector('.subgroup-content');
+                    sgDefs.forEach(def => subContent.appendChild(buildLayerRow(def)));
+                    subEl.querySelector('.subgroup-header').addEventListener('click', () => {
+                        const open = subContent.style.display !== 'none';
+                        subContent.style.display = open ? 'none' : 'block';
+                        subEl.querySelector('.toggle-icon').className = `fa-solid fa-chevron-${open ? 'right' : 'down'} toggle-icon`;
+                    });
+                    content.appendChild(subEl);
+                });
+                ungrouped.forEach(def => content.appendChild(buildLayerRow(def)));
+            } else {
+                groupDefs.forEach(def => content.appendChild(buildLayerRow(def)));
+            }
 
             content.querySelectorAll('[data-restrito-zoom]').forEach(btn => {
                 btn.addEventListener('click', async e => {
@@ -5021,7 +5084,14 @@ const GeoTools = (() => {
                         cb.checked = true;
                         cb.dispatchEvent(new Event('change'));
                     }
-                    if (g && g.getBounds && g.getBounds().isValid()) {
+                    if (def && def.min_zoom) {
+                        const targetZ = Math.max(map.getZoom(), def.min_zoom);
+                        const c = (g.getBounds && g.getBounds().isValid() && map.getZoom() < 13)
+                            ? g.getBounds().getCenter()
+                            : map.getCenter();
+                        map.setView(c, targetZ);
+                        toast(`Camada ativada no zoom ${targetZ}!`, 'ok', 2000);
+                    } else if (g && g.getBounds && g.getBounds().isValid()) {
                         map.fitBounds(g.getBounds(), { padding: [45, 45], maxZoom: 17 });
                         toast('Camada interna ativada e enquadrada no mapa!', 'ok', 2000);
                     }
@@ -5106,18 +5176,109 @@ const GeoTools = (() => {
         return { layers: mergedLayers, projects };
     }
 
+    /* ---------- Visibilidade por escala (equivalente à "visibilidade dependente de escala" do QGIS) ---------- */
+    function updateZoomHint(def) {
+        const row = document.querySelector(`[data-layer-row="${def.id}"]`);
+        if (!row) return;
+        const hint = row.querySelector('.layer-zoom-hint');
+        if (!hint) return;
+        const active = state.restrictedActive.has(def.id);
+        const below = !!(def.min_zoom && window.map && map.getZoom() < def.min_zoom);
+        hint.classList.toggle('waiting', active && below);
+        hint.innerHTML = (active && below)
+            ? `<i class="fa-solid fa-magnifying-glass-plus"></i> Aproxime o mapa (zoom ≥ ${def.min_zoom}) para exibir`
+            : `<i class="fa-solid fa-eye"></i> Visível a partir do zoom ${def.min_zoom}`;
+    }
+
+    function syncRestrictedZoomVisibility(onlyId, fromToggle) {
+        if (!window.map) return;
+        const z = map.getZoom();
+        state.restrictedActive.forEach(id => {
+            if (onlyId && id !== onlyId) return;
+            const def = state.restrictedDefsById.get(id);
+            const g = layersMap[id];
+            if (!def || !g) return;
+            const show = !def.min_zoom || z >= def.min_zoom;
+            if (show && !map.hasLayer(g)) g.addTo(map);
+            else if (!show && map.hasLayer(g)) map.removeLayer(g);
+            if (def.min_zoom) {
+                updateZoomHint(def);
+                if (fromToggle && !show) toast(`"${def.title}" será exibida ao aproximar o mapa (zoom ≥ ${def.min_zoom}).`, 'info', 3200);
+            }
+        });
+        if (!state.restrictedZoomHooked) {
+            state.restrictedZoomHooked = true;
+            map.on('zoomend', () => syncRestrictedZoomVisibility());
+        }
+    }
+
+    function buildPointLabelIcon(text, angle, def) {
+        const rot = -(Number(angle) || 0); // QGIS: anti-horário positivo → CSS: horário positivo
+        const size = def.label_size || 11;
+        const color = def.label_color || '#191919';
+        const halo = def.label_halo || '#ffffff';
+        return L.divIcon({
+            className: 'r02-street-label',
+            html: `<span style="transform:translate(-50%,-50%) rotate(${rot}deg);font-size:${size}px;color:${color};text-shadow:0 0 2px ${halo},0 0 2px ${halo},0 0 3px ${halo},1px 1px 0 ${halo},-1px -1px 0 ${halo};">${esc(text)}</span>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0]
+        });
+    }
+
+    function buildMarkerIcon(def) {
+        const c = def.color || '#139b48';
+        const s = def.marker_size || 12;
+        const shape = def.marker_shape || 'circle';
+        const svg = shape === 'triangle'
+            ? `<svg width="${s}" height="${s}" viewBox="0 0 12 12"><polygon points="6,1 11.2,10.6 0.8,10.6" fill="${c}" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/></svg>`
+            : `<svg width="${s}" height="${s}" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.6" fill="${c}" stroke="#ffffff" stroke-width="1.2"/></svg>`;
+        return L.divIcon({ className: 'r02-point-marker', html: svg, iconSize: [s, s], iconAnchor: [s / 2, s / 2] });
+    }
+
     function buildRestrictedLayerFromData(def, data) {
         let group;
-        if (def.type === 'line') {
-            const lineRenderer = window.viarioCanvasRenderer || L.canvas({ padding: 0.5, tolerance: 8 });
+        if (def.type === 'label') {
+            // Rótulos de logradouros (pontos com nome e ângulo de rotação, como no QGIS)
+            const labelField = def.label_field || 'nome_logradouro';
+            const angleField = def.angle_field || 'angulo_rotacao';
+            group = L.layerGroup();
+            (data.features || []).forEach(f => {
+                if (!f || !f.geometry || f.geometry.type !== 'Point') return;
+                const p = f.properties || {};
+                const txt = p[labelField];
+                if (!txt) return;
+                const [lng, lat] = f.geometry.coordinates;
+                const mk = L.marker([lat, lng], { icon: buildPointLabelIcon(txt, p[angleField], def), interactive: false, keyboard: false });
+                mk._labelMeta = { text: String(txt), angle: -(Number(p[angleField]) || 0), yOffset: 0, fontSize: def.label_size || 11 };
+                group.addLayer(mk);
+            });
+        } else if (def.type === 'point') {
+            const icon = buildMarkerIcon(def);
             group = L.geoJSON(data, {
-                renderer: lineRenderer,
-                filter: feature => feature && feature.geometry && (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString'),
-                style: feature => (window.getLineFeatureStyle ? window.getLineFeatureStyle(feature, def) : genericStyle(def)),
+                pointToLayer: (feature, latlng) => L.marker(latlng, { icon, keyboard: false }),
                 onEachFeature: (feature, layer) => {
                     layer.layerDef = def;
-                    setupFeatureInteractions(feature, layer, def);
+                    const p = feature.properties || {};
+                    const rows = Object.entries(p)
+                        .filter(([, v]) => v !== null && v !== '')
+                        .map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(typeof v === 'number' ? v.toLocaleString('pt-BR', { maximumFractionDigits: 3 }) : v)}</div>`)
+                        .join('');
+                    layer.bindTooltip(`<i class="fa-solid fa-lock"></i> <b>${esc(featureName(p, def))}</b>`, { direction: 'top', offset: [0, -6] });
+                    layer.bindPopup(`<div style="font-size:12px;min-width:180px;"><b style="color:#0d3b66;">${esc(def.title)}</b><hr style="margin:4px 0;">${rows}</div>`);
                 }
+            });
+        } else if (def.type === 'line') {
+            const lineRenderer = window.viarioCanvasRenderer || L.canvas({ padding: 0.5, tolerance: 8 });
+            const isInteractive = def.interactive !== false;
+            group = L.geoJSON(data, {
+                renderer: lineRenderer,
+                interactive: isInteractive,
+                filter: feature => feature && feature.geometry && (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString'),
+                style: feature => (window.getLineFeatureStyle ? window.getLineFeatureStyle(feature, def) : genericStyle(def)),
+                onEachFeature: isInteractive ? (feature, layer) => {
+                    layer.layerDef = def;
+                    setupFeatureInteractions(feature, layer, def);
+                } : undefined
             });
 
             // Contorno escuro (casing) abaixo das linhas revisadas para máximo contraste sobre satélite/ortofoto
@@ -5137,22 +5298,26 @@ const GeoTools = (() => {
                 window.registerViarioIndex(def.id, 'restrito:' + def.file, data);
             }
         } else {
-            const polyRenderer = (def.is_zoneamento || (data && data.features && data.features.length > 300))
+            const isInteractive = def.interactive !== false;
+            const polyRenderer = (def.is_zoneamento || !isInteractive || (data && data.features && data.features.length > 300))
                 ? L.canvas({ padding: 0.5 })
                 : undefined;
             group = L.geoJSON(data, {
                 ...(polyRenderer ? { renderer: polyRenderer } : {}),
+                interactive: isInteractive,
                 style: feature => getRestrictedPolygonStyle(feature, def),
-                onEachFeature: (feature, layer) => {
+                onEachFeature: isInteractive ? (feature, layer) => {
                     layer.layerDef = def;
-                    const p = feature.properties || {};
-                    const areaTxt = p.area_km2 != null
-                        ? ` · ${Number(p.area_km2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} km²`
-                        : (p.area_m2 ? ` · ${Number(p.area_m2).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m² (${Number(p.area_ha || (p.area_m2 / 10000)).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha)` : '');
-                    const macroTxt = (def.is_zoneamento && p.macrozona) ? ` <span style="opacity:.85;">(${esc(p.macrozona)})</span>` : '';
-                    layer.bindTooltip(`<i class="fa-solid fa-lock"></i> <b>${esc(featureName(p, def))}</b>${macroTxt}${areaTxt}`, { sticky: true });
+                    if (!def.skip_tooltip) {
+                        const p = feature.properties || {};
+                        const areaTxt = p.area_km2 != null
+                            ? ` · ${Number(p.area_km2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} km²`
+                            : (p.area_m2 ? ` · ${Number(p.area_m2).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m² (${Number(p.area_ha || (p.area_m2 / 10000)).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha)` : '');
+                        const macroTxt = (def.is_zoneamento && p.macrozona) ? ` <span style="opacity:.85;">(${esc(p.macrozona)})</span>` : '';
+                        layer.bindTooltip(`<i class="fa-solid fa-lock"></i> <b>${esc(featureName(p, def))}</b>${macroTxt}${areaTxt}`, { sticky: true });
+                    }
                     setupFeatureInteractions(feature, layer, def);
-                }
+                } : undefined
             });
         }
 
@@ -5266,11 +5431,14 @@ const GeoTools = (() => {
                         }
                     }
                     if (!g || !cb.checked || seq !== state.restrictedLoadSeq || !GeoAuth.isStaff()) return;
-                    g.addTo(map);
+                    state.restrictedActive.add(def.id);
+                    syncRestrictedZoomVisibility(def.id, true);
                     if (def.type === 'line' && window.updateViarioLabels) window.updateViarioLabels();
                 } else {
+                    state.restrictedActive.delete(def.id);
                     const g = layersMap[def.id];
                     if (g) map.removeLayer(g);
+                    updateZoomHint(def);
                     if (def.type === 'line' && window.viarioLabelsEnabledMap) {
                         window.viarioLabelsEnabledMap[def.id] = false;
                         if (window.syncViarioLabelButtons) window.syncViarioLabelButtons();
@@ -5289,9 +5457,11 @@ const GeoTools = (() => {
         if (typeof fillLayerSelect === 'function') fillLayerSelect();
         if (window.updateLayerCounters) window.updateLayerCounters();
 
-        // 4. Pré-carregar em segundo plano (primeiro arquivos leves, depois arquivos maiores)
-        const lightDefs = bucketDefs.filter(d => !/infraestrutura|eixos_base|r02_zoneamento|r02_quadras/i.test(d.file || ''));
-        const heavyDefs = bucketDefs.filter(d => /infraestrutura|eixos_base|r02_zoneamento|r02_quadras/i.test(d.file || ''));
+        // 4. Pré-carregar em segundo plano (primeiro arquivos leves, depois arquivos maiores).
+        //    Camadas cadastrais muito densas (def.lazy: lotes, edificações, divisas, piscinas...) carregam somente sob demanda.
+        const preloadDefs = bucketDefs.filter(d => !d.lazy);
+        const lightDefs = preloadDefs.filter(d => !/infraestrutura|eixos_base|r02_zoneamento|r02_quadras/i.test(d.file || ''));
+        const heavyDefs = preloadDefs.filter(d => /infraestrutura|eixos_base|r02_zoneamento|r02_quadras/i.test(d.file || ''));
         Promise.allSettled(lightDefs.map(d => ensureRestrictedLayerLoaded(d, seq).catch(e => console.warn('Camada restrita ausente:', d.id, e))));
         setTimeout(() => {
             if (seq === state.restrictedLoadSeq && GeoAuth.isStaff()) {
@@ -5316,6 +5486,7 @@ const GeoTools = (() => {
         });
         if (typeof activeHighlight !== 'undefined' && activeHighlight && activeHighlight.layerDef && state.restrictedIds.has(activeHighlight.layerDef.id)) activeHighlight = null;
         state.restrictedIds.clear();
+        state.restrictedActive.clear();
         state.restrictedDefsById.clear();
         state.restrictedFilePromises.clear();
         state.restrictedLayerPromises.clear();

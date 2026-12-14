@@ -391,6 +391,63 @@ body.dark .vx-table th { background: #0f172a; color: #5eead4; }
 }
 .staff-review-notice i { color: #d97706; margin-top: 2px; flex-shrink: 0; }
 
+/* Subgrupos hierárquicos (espelhando árvore de camadas do QGIS) */
+.restricted-subgroup {
+    margin: 6px 6px 8px;
+    border: 1px solid #e2e8f0;
+    border-radius: 7px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.7);
+}
+.subgroup-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 9px;
+    background: #f1f5f9;
+    cursor: pointer;
+    user-select: none;
+    border-bottom: 1px solid #e2e8f0;
+    transition: background 0.15s ease;
+}
+.subgroup-header:hover { background: #e2e8f0; }
+.subgroup-header-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.subgroup-header-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.subgroup-ico { font-size: 0.78rem; color: #b45309; flex-shrink: 0; }
+.subgroup-title { font-size: 0.76rem; font-weight: 700; color: #0f172a; line-height: 1.25; }
+.subgroup-content { padding: 2px 0; }
+.subgroup-content .layer-item { padding-left: 8px; }
+.layer-zoom-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.65rem;
+    color: #64748b;
+    margin-top: 2px;
+}
+.layer-zoom-hint.waiting { color: #b45309; font-weight: 700; }
+
+/* Rótulos rotacionados e marcadores de pontos da revisão R02 */
+.r02-street-label { pointer-events: none; background: transparent !important; border: none !important; }
+.r02-street-label span {
+    display: inline-block;
+    white-space: nowrap;
+    font-family: "Segoe UI", Arial, sans-serif;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    line-height: 1;
+}
+.r02-point-marker { background: transparent !important; border: none !important; }
+
+body.dark .restricted-subgroup { background: rgba(15, 23, 42, 0.55); border-color: #334155; }
+body.dark .subgroup-header { background: #1e293b; border-bottom-color: #334155; }
+body.dark .subgroup-header:hover { background: #334155; }
+body.dark .subgroup-title { color: #f1f5f9; }
+body.dark .subgroup-ico { color: #fbbf24; }
+body.dark .layer-zoom-hint { color: #94a3b8; }
+body.dark .layer-zoom-hint.waiting { color: #fde68a; }
+
 body.dark .staff-locked-panel { background: #1e293b; border-color: #22c55e; }
 body.dark .staff-locked-title { color: #86efac; }
 body.dark .staff-locked-desc { color: #cbd5e1; }
