@@ -33,10 +33,24 @@
     {
       "id": "Projeto_Viario_REVISAO",
       "title": "Malha Viária — Revisão Técnica",
-      "subtitle": "Lei nº 2.735/2025 · Versão em análise pela equipe",
+      "subtitle": "Base Unificada Alinhada (R02) · Infraestrutura e Malha Base",
       "badge": "EM REVISÃO",
       "icon": "fa-road-circle-check",
-      "notice": "Versão revisada e saneada para validação técnica da equipe. A malha viária original permanece ativa no acesso público."
+      "notice": "Base unificada (R02 + Infraestrutura + Hierarquia + Estradas Rurais) exibida nos Grupos 02 e 03. A malha viária pública permanece ativa no acesso aberto.",
+      "subgroups": [
+        {
+          "id": "02_INFRAESTRUTURA_VIARIA",
+          "title": "Infraestrutura Viária",
+          "icon": "fa-screwdriver-wrench",
+          "open_default": true
+        },
+        {
+          "id": "03_MALHA_VIARIA_BASE_E_NOMENCLATURA",
+          "title": "Malha Viária Base e Nomenclatura",
+          "icon": "fa-road",
+          "open_default": true
+        }
+      ]
     },
     {
       "id": "Projeto_areas_irregulares",
@@ -267,7 +281,7 @@
       "weight": 1.2,
       "fill": true,
       "fillColor": "#87c36e",
-      "fillOpacity": 0.60,
+      "fillOpacity": 0.6,
       "min_zoom": 14,
       "visible_default": false
     },
@@ -380,141 +394,123 @@
       "fillOpacity": 0.65,
       "visible_default": false,
       "categories": [
-        { "value": "ZB1 - Zona Balneária 1", "color": "#9f86c0", "stroke": "#232323", "label": "ZB1 - Zona Balneária 1" },
-        { "value": "ZB2 - Zona Balneária 2", "color": "#c77dff", "stroke": "#232323", "label": "ZB2 - Zona Balneária 2" },
-        { "value": "ZB3 - Zona Balneária 3", "color": "#9d4edd", "stroke": "#232323", "label": "ZB3 - Zona Balneária 3" },
-        { "value": "ZR1 - Zona Residencial 1", "color": "#ff7d00", "stroke": "#232323", "label": "ZR1 - Zona Residencial 1" },
-        { "value": "ZR2 - Zona Residencial 2", "color": "#f6bd60", "stroke": "#232323", "label": "ZR2 - Zona Residencial 2" },
-        { "value": "ZR3 - Zona Residencial 3", "color": "#e07a5f", "stroke": "#232323", "label": "ZR3 - Zona Residencial 3" },
-        { "value": "ZC - Zona Central", "color": "#72075e", "stroke": "#232323", "label": "ZC - Zona Central" },
-        { "value": "ZUC1 - Zona de Uso Comercial 1", "color": "#ef26b7", "stroke": "#232323", "label": "ZUC1 - Zona de Uso Comercial 1" },
-        { "value": "ZUC2 - Zona de Uso Comercial 2", "color": "#b52cbf", "stroke": "#232323", "label": "ZUC2 - Zona de Uso Comercial 2" },
-        { "value": "ZEP - Zona Especial Pesqueira", "color": "#070469", "stroke": "#232323", "label": "ZEP - Zona Especial Pesqueira" },
-        { "value": "ZEI - Zona Especial Industrial", "color": "#8a817c", "stroke": "#232323", "label": "ZEI - Zona Especial Industrial" },
-        { "value": "ZEIS1 - Zona Especial de Interesse Social 1", "color": "#dad2bc", "stroke": "#232323", "label": "ZEIS 1 - Interesse Social 1" },
-        { "value": "ZEIS 2 - Zona Especial de Interesse Social 2", "color": "#fff2f7", "stroke": "#232323", "label": "ZEIS 2 - Interesse Social 2" },
-        { "value": "ZRA - Zona de Restrição Ambiental", "color": "#90a955", "stroke": "#232323", "label": "ZRA - Restrição Ambiental" },
-        { "value": "ZRM - Zona de Restrição Máxima", "color": "#ae2012", "stroke": "#232323", "label": "ZRM - Restrição Máxima" },
-        { "value": "ZDR1 - Zona de Densidade Restrita 1", "color": "#f4d306", "stroke": "#232323", "label": "ZDR1 - Densidade Restrita 1" },
-        { "value": "ZDR2 - Zona de Densidade Restrita 2", "color": "#437600", "stroke": "#232323", "label": "ZDR2 - Densidade Restrita 2" },
-        { "value": "MPU - Macrozona Periurbana", "color": "#fffaf5", "stroke": "#232323", "label": "MPU - Macrozona Periurbana" }
-      ]
-    },
-    {
-      "id": "viario_rev_hierarquia",
-      "file": "viario_rev_hierarquia.geojson",
-      "title": "Hierarquia Viária Urbana — Revisada (Lei 2.735/2025)",
-      "desc": "Inclui Via Paisagística Projetada (9,5 km), saneamento de geometrias e nova simbologia",
-      "group": "viario_revisao",
-      "project": "Projeto_Viario_REVISAO",
-      "type": "line",
-      "categorized_by": "Hierarquia",
-      "weight": 3,
-      "casing": true,
-      "supports_labels": true,
-      "fill": false,
-      "visible_default": false,
-      "categories": [
         {
-          "value": "Via Arterial",
-          "color": "#EF4444",
-          "casingColor": "#0F172A",
-          "casingExtra": 2.4,
-          "label": "Via Arterial",
-          "weight": 4.5
+          "value": "ZB1 - Zona Balneária 1",
+          "color": "#9f86c0",
+          "stroke": "#232323",
+          "label": "ZB1 - Zona Balneária 1"
         },
         {
-          "value": "Via Coletora Tipo 1",
-          "color": "#F97316",
-          "casingColor": "#0F172A",
-          "casingExtra": 2.0,
-          "label": "Via Coletora Tipo 1",
-          "weight": 3.6
+          "value": "ZB2 - Zona Balneária 2",
+          "color": "#c77dff",
+          "stroke": "#232323",
+          "label": "ZB2 - Zona Balneária 2"
         },
         {
-          "value": "Via Coletora Tipo 2",
-          "color": "#FACC15",
-          "casingColor": "#0F172A",
-          "casingExtra": 1.8,
-          "label": "Via Coletora Tipo 2",
-          "weight": 3.0
+          "value": "ZB3 - Zona Balneária 3",
+          "color": "#9d4edd",
+          "stroke": "#232323",
+          "label": "ZB3 - Zona Balneária 3"
         },
         {
-          "value": "Via Paisagística Projetada",
-          "color": "#22C55E",
-          "casingColor": "#0F172A",
-          "casingExtra": 1.8,
-          "dashArray": "8, 5",
-          "label": "Via Paisagística Projetada",
-          "weight": 3.4
+          "value": "ZR1 - Zona Residencial 1",
+          "color": "#ff7d00",
+          "stroke": "#232323",
+          "label": "ZR1 - Zona Residencial 1"
         },
         {
-          "value": "Via Local",
-          "color": "#E2E8F0",
-          "casingColor": "#1E293B",
-          "casingExtra": 1.6,
-          "label": "Via Local",
-          "weight": 2.2
+          "value": "ZR2 - Zona Residencial 2",
+          "color": "#f6bd60",
+          "stroke": "#232323",
+          "label": "ZR2 - Zona Residencial 2"
         },
         {
-          "value": "Via Interna",
-          "color": "#94A3B8",
-          "casingColor": "#1E293B",
-          "casingExtra": 1.2,
-          "label": "Via Interna",
-          "weight": 1.6
-        }
-      ]
-    },
-    {
-      "id": "viario_rev_estradas_rurais",
-      "file": "viario_rev_estradas_rurais.geojson",
-      "title": "Estradas Rurais e Vias de Acesso — Revisado",
-      "desc": "Estrada Velha do Cambará (roxo) e vias de acesso rurais tracejadas (Lei 2.735/2025)",
-      "group": "viario_revisao",
-      "project": "Projeto_Viario_REVISAO",
-      "type": "line",
-      "categorized_by": "Nome",
-      "weight": 3.2,
-      "casing": true,
-      "supports_labels": true,
-      "fill": false,
-      "visible_default": false,
-      "categories": [
-        {
-          "value": "Estrada Velha do Cambará",
-          "color": "#A855F7",
-          "casingColor": "#0F172A",
-          "casingExtra": 2.2,
-          "label": "Estrada Municipal (Estrada Velha do Cambará)",
-          "weight": 4.0
+          "value": "ZR3 - Zona Residencial 3",
+          "color": "#e07a5f",
+          "stroke": "#232323",
+          "label": "ZR3 - Zona Residencial 3"
         },
         {
-          "value": "Estrada Rural do Gaivotas",
-          "color": "#E879F9",
-          "casingColor": "#0F172A",
-          "casingExtra": 1.8,
-          "dashArray": "8, 5",
-          "label": "Via de Acesso (Estrada Rural do Gaivotas)",
-          "weight": 3.2
+          "value": "ZC - Zona Central",
+          "color": "#72075e",
+          "stroke": "#232323",
+          "label": "ZC - Zona Central"
         },
         {
-          "value": "Via de Acesso sem Denominação",
-          "color": "#E879F9",
-          "casingColor": "#0F172A",
-          "casingExtra": 1.6,
-          "dashArray": "6, 5",
-          "label": "Via de Acesso sem Denominação",
-          "weight": 2.8
+          "value": "ZUC1 - Zona de Uso Comercial 1",
+          "color": "#ef26b7",
+          "stroke": "#232323",
+          "label": "ZUC1 - Zona de Uso Comercial 1"
+        },
+        {
+          "value": "ZUC2 - Zona de Uso Comercial 2",
+          "color": "#b52cbf",
+          "stroke": "#232323",
+          "label": "ZUC2 - Zona de Uso Comercial 2"
+        },
+        {
+          "value": "ZEP - Zona Especial Pesqueira",
+          "color": "#070469",
+          "stroke": "#232323",
+          "label": "ZEP - Zona Especial Pesqueira"
+        },
+        {
+          "value": "ZEI - Zona Especial Industrial",
+          "color": "#8a817c",
+          "stroke": "#232323",
+          "label": "ZEI - Zona Especial Industrial"
+        },
+        {
+          "value": "ZEIS1 - Zona Especial de Interesse Social 1",
+          "color": "#dad2bc",
+          "stroke": "#232323",
+          "label": "ZEIS 1 - Interesse Social 1"
+        },
+        {
+          "value": "ZEIS 2 - Zona Especial de Interesse Social 2",
+          "color": "#fff2f7",
+          "stroke": "#232323",
+          "label": "ZEIS 2 - Interesse Social 2"
+        },
+        {
+          "value": "ZRA - Zona de Restrição Ambiental",
+          "color": "#90a955",
+          "stroke": "#232323",
+          "label": "ZRA - Restrição Ambiental"
+        },
+        {
+          "value": "ZRM - Zona de Restrição Máxima",
+          "color": "#ae2012",
+          "stroke": "#232323",
+          "label": "ZRM - Restrição Máxima"
+        },
+        {
+          "value": "ZDR1 - Zona de Densidade Restrita 1",
+          "color": "#f4d306",
+          "stroke": "#232323",
+          "label": "ZDR1 - Densidade Restrita 1"
+        },
+        {
+          "value": "ZDR2 - Zona de Densidade Restrita 2",
+          "color": "#437600",
+          "stroke": "#232323",
+          "label": "ZDR2 - Densidade Restrita 2"
+        },
+        {
+          "value": "MPU - Macrozona Periurbana",
+          "color": "#fffaf5",
+          "stroke": "#232323",
+          "label": "MPU - Macrozona Periurbana"
         }
       ]
     },
     {
       "id": "viario_rev_revestimento",
-      "file": "viario_rev_infraestrutura.geojson",
-      "title": "Tipo de Revestimento — Revisado",
-      "desc": "Alto contraste sobre satélite: asfalto, anti-pó, lajota, paralelepípedo e leito natural",
+      "file": "viario_rev_malha_unificada.geojson",
+      "title": "Tipo de Revestimento — Base Unificada R02",
+      "desc": "Asfalto, anti-pó, lajota, paralelepípedo e leito natural sobre os eixos alinhados R02",
       "group": "viario_revisao",
+      "subgroup": "02_INFRAESTRUTURA_VIARIA",
       "project": "Projeto_Viario_REVISAO",
       "type": "line",
       "categorized_by": "Revestimento",
@@ -560,22 +556,16 @@
           "dashArray": "6, 4",
           "label": "Sem Informação",
           "weight": 2.0
-        },
-        {
-          "value": null,
-          "color": "#94A3B8",
-          "dashArray": "2, 4",
-          "label": "Sem classificação",
-          "weight": 2.0
         }
       ]
     },
     {
       "id": "viario_rev_iluminacao",
-      "file": "viario_rev_infraestrutura.geojson",
-      "title": "Iluminação Pública — Revisado",
-      "desc": "Tipo de luminária por trecho viário com simbologia de alto contraste",
+      "file": "viario_rev_malha_unificada.geojson",
+      "title": "Iluminação Pública — Base Unificada R02",
+      "desc": "Tipo de luminária por trecho viário alinhado (R02)",
       "group": "viario_revisao",
+      "subgroup": "02_INFRAESTRUTURA_VIARIA",
       "project": "Projeto_Viario_REVISAO",
       "type": "line",
       "categorized_by": "Iluminacao",
@@ -620,22 +610,16 @@
           "dashArray": "6, 4",
           "label": "Sem Informação",
           "weight": 2.0
-        },
-        {
-          "value": null,
-          "color": "#94A3B8",
-          "dashArray": "2, 4",
-          "label": "Sem classificação",
-          "weight": 2.0
         }
       ]
     },
     {
       "id": "viario_rev_agua",
-      "file": "viario_rev_infraestrutura.geojson",
-      "title": "Abastecimento de Água — Saneado",
-      "desc": "9 trechos nulos no Baln. Gaivotas saneados para 'Sem Informação'",
+      "file": "viario_rev_malha_unificada.geojson",
+      "title": "Abastecimento de Água — Base Unificada R02",
+      "desc": "Rede de abastecimento de água sobre os eixos alinhados R02",
       "group": "viario_revisao",
+      "subgroup": "02_INFRAESTRUTURA_VIARIA",
       "project": "Projeto_Viario_REVISAO",
       "type": "line",
       "categorized_by": "Agua",
@@ -662,22 +646,16 @@
           "dashArray": "6, 4",
           "label": "Sem Informação",
           "weight": 2.0
-        },
-        {
-          "value": null,
-          "color": "#94A3B8",
-          "dashArray": "2, 4",
-          "label": "Sem Classificação (Nulo)",
-          "weight": 2.0
         }
       ]
     },
     {
       "id": "viario_rev_esgoto",
-      "file": "viario_rev_infraestrutura.geojson",
-      "title": "Coleta de Esgoto — Saneado",
-      "desc": "9 trechos nulos no Baln. Gaivotas saneados para 'Sem Informação'",
+      "file": "viario_rev_malha_unificada.geojson",
+      "title": "Coleta de Esgoto — Base Unificada R02",
+      "desc": "Rede de coleta de esgoto sobre os eixos alinhados R02",
       "group": "viario_revisao",
+      "subgroup": "02_INFRAESTRUTURA_VIARIA",
       "project": "Projeto_Viario_REVISAO",
       "type": "line",
       "categorized_by": "Esgoto",
@@ -704,78 +682,64 @@
           "dashArray": "6, 4",
           "label": "Sem Informação",
           "weight": 2.0
-        },
-        {
-          "value": null,
-          "color": "#94A3B8",
-          "dashArray": "2, 4",
-          "label": "Sem Classificação (Nulo)",
-          "weight": 2.0
         }
       ]
     },
     {
-      "id": "viario_rev_eixos_base",
-      "file": "viario_rev_eixos_base.geojson",
-      "title": "Malha Viária — Eixos Nomeados (Base Revisada)",
-      "desc": "Eixos viários filtrados sem linhas auxiliares de quadra e lote",
+      "id": "viario_rev_rotulos",
+      "file": "viario_rev_rotulos.geojson",
+      "title": "Rótulos de Logradouros (R02)",
+      "desc": "1.429 rótulos rotacionados de ruas e avenidas (base R02)",
       "group": "viario_revisao",
+      "subgroup": "03_MALHA_VIARIA_BASE_E_NOMENCLATURA",
+      "project": "Projeto_Viario_REVISAO",
+      "type": "label",
+      "label_field": "nome_logradouro",
+      "angle_field": "angulo_rotacao",
+      "label_size": 11,
+      "label_color": "#191919",
+      "label_halo": "#ffffff",
+      "color": "#191919",
+      "min_zoom": 16,
+      "lazy": true,
+      "visible_default": false
+    },
+    {
+      "id": "viario_rev_malha_unificada",
+      "file": "viario_rev_malha_unificada.geojson",
+      "title": "Malha Viária Unificada — Base Municipal (R02)",
+      "desc": "2.659 trechos unificados (eixos R02 + hierarquia + infraestrutura + estradas rurais)",
+      "group": "viario_revisao",
+      "subgroup": "03_MALHA_VIARIA_BASE_E_NOMENCLATURA",
       "project": "Projeto_Viario_REVISAO",
       "type": "line",
-      "categorized_by": "Identificacao",
-      "weight": 2.2,
+      "name_field": "Logradouro",
+      "color": "#ffffff",
+      "weight": 1.8,
+      "dashArray": "8, 4, 2, 4",
+      "casing": true,
       "supports_labels": true,
       "fill": false,
-      "visible_default": false,
-      "categories": [
-        {
-          "value": "Rodovia",
-          "color": "#8B1E24",
-          "label": "Rodovia",
-          "weight": 3.6
-        },
-        {
-          "value": "Ponte",
-          "color": "#B45309",
-          "label": "Ponte",
-          "weight": 3.0
-        },
-        {
-          "value": "Eixo de Via",
-          "color": "#475569",
-          "label": "Eixo de Via",
-          "weight": 2.2
-        },
-        {
-          "value": "Via Pavimentada com Meio Fio",
-          "color": "#64748B",
-          "label": "Via Pavimentada com Meio Fio",
-          "weight": 1.6
-        },
-        {
-          "value": "Via Não Pavimentada Sem Meio Fio",
-          "color": "#94A3B8",
-          "dashArray": "6, 4",
-          "label": "Via Não Pavimentada Sem Meio Fio",
-          "weight": 1.6
-        }
-      ]
+      "min_zoom": 13,
+      "lazy": true,
+      "visible_default": false
     },
     {
-      "id": "viario_rev_bairros_saneada",
-      "file": "viario_rev_bairros_saneada.geojson",
-      "title": "Divisão de Bairros e Balneários (Saneada)",
-      "desc": "14 bairros/balneários unificados sem geometrias vazias, com área em km²",
+      "id": "viario_rev_bordas",
+      "file": "viario_rev_bordas.geojson",
+      "title": "Vias — Bordas e Meio-Fio (R02)",
+      "desc": "2.504 segmentos de bordas de pista e meio-fio (base R02)",
       "group": "viario_revisao",
+      "subgroup": "03_MALHA_VIARIA_BASE_E_NOMENCLATURA",
       "project": "Projeto_Viario_REVISAO",
-      "type": "polygon",
-      "color": "#1E40AF",
-      "weight": 2.0,
-      "dashArray": "5, 4",
-      "fill": true,
-      "fillColor": "#60A5FA",
-      "fillOpacity": 0.14,
-      "name_field": "bairro",
+      "type": "line",
+      "name_field": "pavimentacao",
+      "color": "#db1e2a",
+      "weight": 1.8,
+      "dashArray": "3, 4",
+      "fill": false,
+      "min_zoom": 14,
+      "lazy": true,
       "visible_default": false
     },
     {

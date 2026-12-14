@@ -5180,10 +5180,15 @@ const GeoTools = (() => {
 
         const mergedLayers = [];
         const seenIds = new Set();
-        // Prioriza ordem e definições atualizadas do repositório local, preservando camadas extras do bucket
-        [localManifest, remoteManifest].forEach(m => {
+        const localManagedProjects = new Set(
+            (localManifest && Array.isArray(localManifest.projects) ? localManifest.projects.map(p => p.id) : [])
+                .filter(pid => pid === 'Projeto_Viario_REVISAO' || pid === 'Projeto_Zoneamento_REVISAO')
+        );
+        // Prioriza ordem e definições atualizadas do repositório local, preservando camadas extras do bucket fora dos projetos gerenciados localmente
+        [localManifest, remoteManifest].forEach((m, mIdx) => {
             if (!m || !Array.isArray(m.layers)) return;
             m.layers.forEach(l => {
+                if (mIdx > 0 && l && l.project && localManagedProjects.has(l.project)) return;
                 if (l && l.id && !seenIds.has(l.id)) {
                     seenIds.add(l.id);
                     mergedLayers.push(l);
