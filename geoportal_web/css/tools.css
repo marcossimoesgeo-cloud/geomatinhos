@@ -462,6 +462,80 @@ body.dark .restricted-group .group-header { color: #bbf7d0; }
 body.dark .staff-review-notice { background: rgba(217, 119, 6, 0.16); border-color: #b45309; color: #fef3c7; }
 .staff-tech-card { border: 1.5px solid #16a34a !important; background: #f0fdf4 !important; }
 .staff-locked-card { border: 1px dashed #94a3b8 !important; background: #f8fafc !important; font-size: 0.76rem; color: #475569; padding: 10px 12px !important; }
+
+/* Card de Análise de Incidência no Lote (Múltiplos Zoneamentos / APP) */
+.lot-inc-card { padding: 10px 11px !important; border-width: 1.5px !important; border-style: solid !important; }
+.lot-inc-card.lot-inc-danger { border-color: #dc2626 !important; background: #fef2f2 !important; }
+.lot-inc-card.lot-inc-warn { border-color: #d97706 !important; background: #fffbeb !important; }
+.lot-inc-card.lot-inc-ok { border-color: #16a34a !important; background: #f0fdf4 !important; }
+.lot-inc-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 5px; }
+.lot-inc-head > i { font-size: 1rem; margin-top: 2px; flex-shrink: 0; }
+.lot-inc-danger .lot-inc-head > i { color: #dc2626; }
+.lot-inc-warn .lot-inc-head > i { color: #d97706; }
+.lot-inc-ok .lot-inc-head > i { color: #16a34a; }
+.lot-inc-title { font-size: 0.82rem; font-weight: 800; line-height: 1.25; color: #0f172a; }
+.lot-inc-danger .lot-inc-title { color: #991b1b; }
+.lot-inc-warn .lot-inc-title { color: #92400e; }
+.lot-inc-ok .lot-inc-title { color: #166534; }
+.lot-inc-source { font-size: 0.67rem; font-weight: 600; color: #64748b; margin-top: 1px; }
+.lot-inc-sub { font-size: 0.74rem; line-height: 1.38; color: #334155; margin: 0 0 8px; }
+.lot-inc-bar {
+    display: flex;
+    width: 100%;
+    height: 10px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: #e2e8f0;
+    border: 1px solid rgba(15, 23, 42, 0.2);
+    margin-bottom: 8px;
+}
+.lot-inc-seg { display: block; height: 100%; }
+.lot-inc-seg.app-seg {
+    background-image: repeating-linear-gradient(45deg, rgba(255,255,255,0.35), rgba(255,255,255,0.35) 3px, transparent 3px, transparent 6px);
+}
+.lot-inc-list { display: flex; flex-direction: column; gap: 5px; }
+.lot-inc-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.74rem;
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 6px;
+    padding: 5px 7px;
+}
+.lot-inc-row.is-app { border-color: rgba(10, 147, 150, 0.45); background: rgba(240, 253, 250, 0.92); }
+.lot-inc-swatch { width: 11px; height: 11px; border-radius: 3px; border: 1px solid rgba(15, 23, 42, 0.35); flex-shrink: 0; }
+.lot-inc-name { flex: 1; font-weight: 600; color: #0f172a; line-height: 1.25; }
+.lot-inc-val { white-space: nowrap; color: #0d3b66; font-size: 0.73rem; }
+.lot-inc-val small { color: #64748b; font-weight: 500; }
+.lot-inc-extra {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 0.71rem;
+    color: #166534;
+    background: rgba(220, 252, 231, 0.7);
+    border-radius: 5px;
+    padding: 5px 7px;
+}
+.lot-inc-compare {
+    margin-top: 7px;
+    padding-top: 6px;
+    border-top: 1px dashed rgba(15, 23, 42, 0.16);
+    font-size: 0.7rem;
+    color: #475569;
+    line-height: 1.35;
+}
+body.dark .lot-inc-card.lot-inc-danger { background: rgba(127, 29, 29, 0.32) !important; border-color: #ef4444 !important; }
+body.dark .lot-inc-card.lot-inc-warn { background: rgba(120, 53, 15, 0.32) !important; border-color: #f59e0b !important; }
+body.dark .lot-inc-card.lot-inc-ok { background: rgba(20, 83, 45, 0.32) !important; border-color: #22c55e !important; }
+body.dark .lot-inc-title { color: #f8fafc; }
+body.dark .lot-inc-sub, body.dark .lot-inc-compare { color: #cbd5e1; }
+body.dark .lot-inc-row { background: rgba(15, 23, 42, 0.65); border-color: #334155; }
+body.dark .lot-inc-name { color: #f1f5f9; }
+body.dark .lot-inc-val { color: #7dd3fc; }
 .draw-note { font-weight: 700; background: #fff8e1; border: 1px solid #f59e0b; color: #1e293b; }
 
 /* Reposicionar card de medição para não colidir com mini-mapa na direita */

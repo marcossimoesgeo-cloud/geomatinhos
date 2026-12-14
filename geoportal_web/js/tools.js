@@ -5708,7 +5708,328 @@ const GeoTools = (() => {
         const s = $('adv-q'); if (s && s.value) runSearch();
     }
 
-    /* ---------- DETALHES: SOBREPOSIÇÕES NO PONTO + DADOS SERVIDOR + FICHA ---------- */
+    /* ---------- DETALHES: ANÁLISE DE INCIDÊNCIA NO LOTE (MÚLTIPLOS ZONEAMENTOS / APP) + SOBREPOSIÇÕES + FICHA ---------- */
+    function isLotFeature(layerDef) {
+        if (!layerDef) return false;
+        return layerDef.type === 'planta' || layerDef.id === 'restrito_zon_rev_r02_lotes';
+    }
+
+    function geomBBox(g) {
+        let minLng = Infinity, minLat = Infinity, maxLng = -Infinity, maxLat = -Infinity;
+        const walk = (arr) => {
+            if (!Array.isArray(arr) || !arr.length) return;
+            if (typeof arr[0] === 'number') {
+                if (arr[0] < minLng) minLng = arr[0];
+                if (arr[0] > maxLng) maxLng = arr[0];
+                if (arr[1] < minLat) minLat = arr[1];
+                if (arr[1] > maxLat) maxLat = arr[1];
+            } else {
+                for (let i = 0; i < arr.length; i++) walk(arr[i]);
+            }
+        };
+        if (g && g.coordinates) walk(g.coordinates);
+        return isFinite(minLng) ? [minLng, minLat, maxLng, maxLat] : null;
+    }
+
+    function bboxIntersects(a, b) {
+        return !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
+    }
+
+    function sampleLotInterior(lotGeom, bbox) {
+        const [minLng, minLat, maxLng, maxLat] = bbox;
+        const dx = maxLng - minLng;
+        const dy = maxLat - minLat;
+        if (dx <= 0 || dy <= 0) return [];
+        const runGrid = (n) => {
+            const pts = [];
+            for (let i = 0; i < n; i++) {
+                const lat = minLat + ((i + 0.5) / n) * dy;
+                for (let j = 0; j < n; j++) {
+                    const lng = minLng + ((j + 0.5) / n) * dx;
+                    if (pointInGeom(lat, lng, lotGeom)) pts.push([lat, lng]);
+                }
+            }
+            return pts;
+        };
+        let pts = runGrid(28);
+        if (pts.length < 40) pts = runGrid(48);
+        if (!pts.length) pts.push([(minLat + maxLat) / 2, (minLng + maxLng) / 2]);
+        return pts;
+    }
+
+    function lotBoundarySamples(lotGeom) {
+        const pts = [];
+        const polys = lotGeom.type === 'Polygon' ? [lotGeom.coordinates]
+            : (lotGeom.type === 'MultiPolygon' ? lotGeom.coordinates : []);
+        polys.forEach(poly => {
+            const ring = poly[0] || [];
+            for (let i = 0; i < ring.length; i++) {
+                const a = ring[i];
+                if (!a || a.length < 2) continue;
+                pts.push([a[1], a[0]]);
+                const b = ring[(i + 1) % ring.length];
+                if (b && b.length >= 2) pts.push([(a[1] + b[1]) / 2, (a[0] + b[0]) / 2]);
+            }
+        });
+        return pts;
+    }
+
+    function resolveZoneColor(name, layerId) {
+        if (typeof ZONE_CONFIG !== 'undefined' && ZONE_CONFIG[name] && ZONE_CONFIG[name].color) {
+            return ZONE_CONFIG[name].color;
+        }
+        const def = state.restrictedDefsById.get(layerId);
+        if (def && Array.isArray(def.categories)) {
+            const cat = def.categories.find(c => c.value === name || c.label === name);
+            if (cat && cat.color) return cat.color;
+        }
+        if (/app|preserva|drenagem/i.test(name)) return '#0a9396';
+        if (/parque|conserva/i.test(name)) return '#15803d';
+        if (/amortecimento/i.test(name)) return '#33a02c';
+        return '#64748b';
+    }
+
+    function measureLayerOverlapOnLot(layerIds, interiorPts, boundaryPts, lotBBox, lotAreaM2, defaultLabel) {
+        const total = interiorPts.length;
+        if (!total) return [];
+        const candidates = [];
+        layerIds.forEach(lid => {
+            const grp = layersMap[lid];
+            if (!grp || !grp.eachLayer) return;
+            grp.eachLayer(l => {
+                if (!l.feature || !l.feature.geometry) return;
+                let b = null;
+                if (l.getBounds && l.getBounds().isValid()) {
+                    const lb = l.getBounds();
+                    b = [lb.getWest(), lb.getSouth(), lb.getEast(), lb.getNorth()];
+                } else {
+                    b = geomBBox(l.feature.geometry);
+                }
+                if (!b || !bboxIntersects(lotBBox, b)) return;
+                const p = l.feature.properties || {};
+                const nm = String(p.Layer || p.nome || p.classe || defaultLabel || (l.layerDef && l.layerDef.title) || lid).trim();
+                candidates.push({ lid, name: nm, geom: l.feature.geometry, bbox: b });
+            });
+        });
+        if (!candidates.length) return [];
+
+        const counts = new Map();
+        const touched = new Set();
+        const colorByName = new Map();
+
+        candidates.forEach(c => {
+            if (!colorByName.has(c.name)) colorByName.set(c.name, resolveZoneColor(c.name, c.lid));
+        });
+
+        for (let i = 0; i < total; i++) {
+            const [lat, lng] = interiorPts[i];
+            const hitNames = new Set();
+            for (let k = 0; k < candidates.length; k++) {
+                const c = candidates[k];
+                if (lng < c.bbox[0] || lng > c.bbox[2] || lat < c.bbox[1] || lat > c.bbox[3]) continue;
+                if (pointInGeom(lat, lng, c.geom)) hitNames.add(c.name);
+            }
+            hitNames.forEach(nm => counts.set(nm, (counts.get(nm) || 0) + 1));
+        }
+
+        // Verifica também vértices/bordas do lote para detectar faixas muito estreitas (< 1%)
+        for (let i = 0; i < boundaryPts.length; i++) {
+            const [lat, lng] = boundaryPts[i];
+            for (let k = 0; k < candidates.length; k++) {
+                const c = candidates[k];
+                if (lng < c.bbox[0] || lng > c.bbox[2] || lat < c.bbox[1] || lat > c.bbox[3]) continue;
+                if (pointInGeom(lat, lng, c.geom)) touched.add(c.name);
+            }
+        }
+
+        const out = [];
+        counts.forEach((hits, name) => {
+            const frac = hits / total;
+            const pct = Math.round(frac * 1000) / 10;
+            if (pct >= 0.3) {
+                out.push({
+                    name,
+                    pct,
+                    areaM2: lotAreaM2 * frac,
+                    color: colorByName.get(name) || '#64748b',
+                    sliver: false
+                });
+            }
+        });
+        touched.forEach(name => {
+            if (!counts.has(name) && !out.some(o => o.name === name)) {
+                out.push({
+                    name,
+                    pct: 0.2,
+                    areaM2: lotAreaM2 * 0.002,
+                    color: colorByName.get(name) || '#64748b',
+                    sliver: true
+                });
+            }
+        });
+
+        out.sort((a, b) => b.pct - a.pct);
+        return out;
+    }
+
+    function analyzeLotIncidence(feature) {
+        if (!feature || !feature.geometry) return null;
+        const gType = feature.geometry.type;
+        if (gType !== 'Polygon' && gType !== 'MultiPolygon') return null;
+        const lotBBox = geomBBox(feature.geometry);
+        if (!lotBBox) return null;
+        const lotAreaM2 = calculateApproxArea(feature.geometry);
+        const interiorPts = sampleLotInterior(feature.geometry, lotBBox);
+        const boundaryPts = lotBoundarySamples(feature.geometry);
+        const staff = !!(window.GeoAuth && GeoAuth.isStaff());
+
+        const zonesVig = measureLayerOverlapOnLot(['zoneamento_corrigido'], interiorPts, boundaryPts, lotBBox, lotAreaM2, 'Zoneamento Vigente');
+        const presPub = measureLayerOverlapOnLot(['area_de_preservacao'], interiorPts, boundaryPts, lotBBox, lotAreaM2, 'Área de Preservação / Drenagem');
+        const envExtra = measureLayerOverlapOnLot(
+            staff
+                ? ['restrito_zon_rev_r02_uc', 'restrito_zon_rev_r02_parques', 'zona_de_amortecimento']
+                : ['parque_saint_hilaire', 'parque_estadual_riodaonca', 'parque_municipal_morrodoboi', 'parque_municipal_praiagrande', 'parque_municipal_sambaqui', 'parque_municipal_sertaozinho', 'parque_municipal_tabuleiro', 'zona_de_amortecimento'],
+            interiorPts, boundaryPts, lotBBox, lotAreaM2, 'Restrição Ambiental'
+        );
+
+        let zonesR02 = [];
+        let appR02 = [];
+        let r02Pending = false;
+        if (staff) {
+            if (layersMap['restrito_zon_rev_r02_zoneamento']) {
+                zonesR02 = measureLayerOverlapOnLot(['restrito_zon_rev_r02_zoneamento'], interiorPts, boundaryPts, lotBBox, lotAreaM2, 'Zoneamento R02');
+            } else if (state.restrictedDefsById.has('restrito_zon_rev_r02_zoneamento')) {
+                r02Pending = true;
+            }
+            if (layersMap['restrito_zon_rev_r02_app']) {
+                appR02 = measureLayerOverlapOnLot(['restrito_zon_rev_r02_app'], interiorPts, boundaryPts, lotBBox, lotAreaM2, 'APP — Área de Preservação Permanente');
+            } else if (state.restrictedDefsById.has('restrito_zon_rev_r02_app')) {
+                r02Pending = true;
+            }
+        }
+
+        // Base principal para o alerta: se servidor e R02 disponível, usa R02 + APP R02; caso contrário Vigente + Preservação
+        const useR02 = staff && (zonesR02.length > 0 || appR02.length > 0);
+        const primaryZones = useR02 ? zonesR02 : zonesVig;
+        const primaryApps = useR02 ? (appR02.length ? appR02 : presPub) : presPub;
+        const significantZones = primaryZones.filter(z => !z.sliver && z.pct >= 1.0);
+        const hasAnyApp = primaryApps.length > 0;
+        const appTotalPct = Math.min(100, Math.round(primaryApps.reduce((s, a) => s + a.pct, 0) * 10) / 10);
+        const isMultiZone = significantZones.length > 1;
+        const isPartialAppAndZone = hasAnyApp && primaryZones.length > 0 && appTotalPct < 99;
+        const isFullApp = hasAnyApp && appTotalPct >= 99;
+
+        return {
+            lotAreaM2,
+            useR02,
+            r02Pending,
+            primaryZones,
+            primaryApps,
+            zonesVig,
+            presPub,
+            zonesR02,
+            appR02,
+            envExtra,
+            isMultiZone,
+            hasAnyApp,
+            isPartialAppAndZone,
+            isFullApp,
+            appTotalPct
+        };
+    }
+
+    function buildLotIncidenceHTML(an) {
+        if (!an) return '';
+
+        const fmtPct = (it) => it.sliver ? '&lt; 1%' : `${it.pct.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+        const fmtM2 = (it) => it.sliver ? 'faixa limítrofe' : `${Math.round(it.areaM2).toLocaleString('pt-BR')} m²`;
+
+        let statusCls = 'ok';
+        let statusIco = 'fa-circle-check';
+        let statusTitle = 'Zoneamento Único (sem incidência de APP)';
+        let statusSub = an.primaryZones.length
+            ? `Lote integralmente inserido em <b>${esc(an.primaryZones[0].name)}</b>.`
+            : 'Nenhuma zona cadastrada sob este polígono.';
+
+        if (an.isFullApp) {
+            statusCls = 'danger';
+            statusIco = 'fa-triangle-exclamation';
+            statusTitle = 'Lote Integralmente em APP / Preservação';
+            statusSub = `<b>${an.appTotalPct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</b> da área do lote incide sobre faixa de preservação permanente.`;
+        } else if (an.isPartialAppAndZone && an.isMultiZone) {
+            statusCls = 'danger';
+            statusIco = 'fa-triangle-exclamation';
+            statusTitle = 'Lote Parcelado em Múltiplas Zonas + APP';
+            const zList = an.primaryZones.map(z => `<b>${esc(z.name.split(' - ')[0])}</b> (${fmtPct(z)})`).join(', ');
+            statusSub = `Incidência parcial em <b>APP (${an.appTotalPct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%)</b> combinada com ${zList}.`;
+        } else if (an.isPartialAppAndZone) {
+            statusCls = 'danger';
+            statusIco = 'fa-triangle-exclamation';
+            statusTitle = 'Lote Parcialmente em APP + Zoneamento';
+            const zMain = an.primaryZones[0];
+            statusSub = `<b>${an.appTotalPct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% em APP</b> e <b>${fmtPct(zMain)} em ${esc(zMain.name.split(' - ')[0])}</b> — verificar área edificável remanescente.`;
+        } else if (an.isMultiZone) {
+            statusCls = 'warn';
+            statusIco = 'fa-layer-group';
+            statusTitle = `Lote Parcelado em ${an.primaryZones.filter(z => !z.sliver && z.pct >= 1).length} Zoneamentos`;
+            const zList = an.primaryZones.map(z => `<b>${esc(z.name.split(' - ')[0])}</b> (${fmtPct(z)})`).join(' e ');
+            statusSub = `O terreno cruza limite de zoneamento: ${zList}.`;
+        }
+
+        // Barra proporcional empilhada (zonas + APP)
+        const barItems = [];
+        an.primaryZones.forEach(z => { if (!z.sliver && z.pct >= 0.5) barItems.push({ label: z.name.split(' - ')[0], pct: z.pct, color: z.color }); });
+        an.primaryApps.forEach(a => { if (!a.sliver && a.pct >= 0.5) barItems.push({ label: 'APP', pct: a.pct, color: '#0a9396', isApp: true }); });
+        const barSum = barItems.reduce((s, it) => s + it.pct, 0) || 100;
+        const barHtml = barItems.length
+            ? `<div class="lot-inc-bar" title="Distribuição proporcional da área do lote">${barItems.map(it => {
+                const w = Math.max(3, (it.pct / barSum) * 100);
+                return `<span class="lot-inc-seg${it.isApp ? ' app-seg' : ''}" style="width:${w.toFixed(1)}%;background:${esc(it.color)};" title="${esc(it.label)}: ${it.pct.toFixed(1)}%"></span>`;
+            }).join('')}</div>`
+            : '';
+
+        const renderRows = (list, isApp) => list.map(it => `
+            <div class="lot-inc-row${isApp ? ' is-app' : ''}">
+                <span class="lot-inc-swatch" style="background:${esc(it.color)};"></span>
+                <span class="lot-inc-name">${isApp ? '<i class="fa-solid fa-leaf" style="color:#0a9396;margin-right:4px;"></i>' : ''}${esc(it.name)}</span>
+                <span class="lot-inc-val"><b>${fmtPct(it)}</b> <small>(${fmtM2(it)})</small></span>
+            </div>`).join('');
+
+        // Se modo servidor com R02, mostra também comparativo compacto do Zoneamento Vigente se diferir
+        let compareHtml = '';
+        if (an.useR02 && an.zonesVig.length) {
+            const vigTxt = an.zonesVig.map(z => `${esc(z.name.split(' - ')[0])} (${fmtPct(z)})`).join(' · ');
+            const presTxt = an.presPub.length ? ` + Preservação (${an.presPub.map(p => fmtPct(p)).join(', ')})` : '';
+            compareHtml = `<div class="lot-inc-compare"><i class="fa-solid fa-scale-balanced"></i> <b>Vigente (público):</b> ${vigTxt}${presTxt}</div>`;
+        }
+
+        const extraHtml = an.envExtra.length
+            ? `<div class="lot-inc-extra">${an.envExtra.map(e => `<span><i class="fa-solid fa-shield-halved"></i> <b>${esc(e.name)}</b>: ${fmtPct(e)} (${fmtM2(e)})</span>`).join('')}</div>`
+            : '';
+
+        const sourceBadge = an.useR02 ? 'Base: Revisão R02 + APP R02' : 'Base: Zoneamento Vigente + Preservação';
+        const pendingHtml = an.r02Pending ? `<div class="lot-inc-compare"><i class="fa-solid fa-spinner fa-spin"></i> Carregando camadas da Revisão R02 para conferência...</div>` : '';
+
+        return `<div class="info-card lot-inc-card lot-inc-${statusCls}" id="lot-incidence-card">
+            <div class="lot-inc-head">
+                <i class="fa-solid ${statusIco}"></i>
+                <div>
+                    <div class="lot-inc-title">${statusTitle}</div>
+                    <div class="lot-inc-source">${sourceBadge}</div>
+                </div>
+            </div>
+            <p class="lot-inc-sub">${statusSub}</p>
+            ${barHtml}
+            <div class="lot-inc-list">
+                ${renderRows(an.primaryZones, false)}
+                ${renderRows(an.primaryApps, true)}
+            </div>
+            ${extraHtml}
+            ${compareHtml}
+            ${pendingHtml}
+        </div>`;
+    }
+
     function overlaysAt(latlng) {
         const out = [];
         eachFeatureLayer((l, id, restr) => {
@@ -5758,6 +6079,7 @@ const GeoTools = (() => {
     function afterDetails(feature, layerDef, latlng, container) {
         state.lastDetail = { feature, layerDef, latlng, restricted: state.restrictedIds.has(layerDef.id) };
         const ov = latlng ? overlaysAt(latlng) : [];
+        const lotInc = isLotFeature(layerDef) ? analyzeLotIncidence(feature) : null;
         const wrap = document.createElement('div');
         wrap.innerHTML = `
             ${buildStaffTechBox(feature, layerDef)}
@@ -5770,10 +6092,39 @@ const GeoTools = (() => {
                 ${latlng ? '<button type="button" class="tp-btn" id="btn-copy-coord"><i class="fa-regular fa-copy"></i> Copiar Coordenadas</button>' : ''}
                 <button type="button" class="tp-btn" id="btn-extract-this" style="width: 100%; margin-top: 4px;"><i class="fa-solid fa-vector-square"></i> Extrair Vértices desta Feição</button>
             </div>`;
+
+        // Insere o alerta de parcelamento / múltiplos zoneamentos / APP em destaque logo abaixo do cabeçalho do lote!
+        if (lotInc) {
+            const incHolder = document.createElement('div');
+            incHolder.innerHTML = buildLotIncidenceHTML(lotInc);
+            const firstCard = container.querySelector('.info-card');
+            if (firstCard && firstCard.nextSibling) container.insertBefore(incHolder.firstElementChild, firstCard.nextSibling);
+            else container.prepend(incHolder.firstElementChild);
+
+            // Se o servidor clicou antes da R02 terminar o pré-carregamento, carrega e atualiza o card automaticamente
+            if (lotInc.r02Pending && GeoAuth.isStaff()) {
+                const seq = state.restrictedLoadSeq;
+                const needIds = ['restrito_zon_rev_r02_zoneamento', 'restrito_zon_rev_r02_app']
+                    .filter(id => !layersMap[id] && state.restrictedDefsById.has(id));
+                Promise.allSettled(needIds.map(id => ensureRestrictedLayerLoaded(state.restrictedDefsById.get(id), seq)))
+                    .then(() => {
+                        if (state.lastDetail && state.lastDetail.feature === feature) {
+                            const updated = analyzeLotIncidence(feature);
+                            const existing = $('lot-incidence-card');
+                            if (existing && updated) {
+                                const tmp = document.createElement('div');
+                                tmp.innerHTML = buildLotIncidenceHTML(updated);
+                                existing.replaceWith(tmp.firstElementChild);
+                            }
+                        }
+                    });
+            }
+        }
+
         container.appendChild(wrap);
         const btnUnlock = $('btn-unlock-staff');
         if (btnUnlock) btnUnlock.addEventListener('click', () => GeoAuth.openLogin('signin'));
-        $('btn-ficha').addEventListener('click', () => openFicha(feature, layerDef, latlng, ov));
+        $('btn-ficha').addEventListener('click', () => openFicha(feature, layerDef, latlng, ov, isLotFeature(layerDef) ? analyzeLotIncidence(feature) : null));
         const cc = $('btn-copy-coord');
         if (cc) cc.addEventListener('click', () => copyText(`${latlng.lat.toFixed(6)}, ${latlng.lng.toFixed(6)}`));
         const bExt = $('btn-extract-this');
@@ -5785,7 +6136,7 @@ const GeoTools = (() => {
         });
     }
 
-    function openFicha(feature, layerDef, latlng, overlays) {
+    function openFicha(feature, layerDef, latlng, overlays, lotInc) {
         const props = feature.properties || {};
         const staff = GeoAuth.isStaff();
         const area = calculateApproxArea(feature.geometry);
@@ -5795,6 +6146,15 @@ const GeoTools = (() => {
             .map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(String(v).replace(/\s+/g, ' ').trim())}</td></tr>`).join('');
         const ov = (overlays || []).filter(o => staff || !o.restr)
             .map(o => `<tr><th>${o.restr ? '🔒 ' : ''}${esc(o.title)}</th><td>${esc(o.name)}</td></tr>`).join('');
+        let lotIncRows = '';
+        if (lotInc && (lotInc.primaryZones.length || lotInc.primaryApps.length)) {
+            const fmtP = it => it.sliver ? '< 1% (faixa limítrofe)' : `${it.pct.toFixed(1)}% (≈ ${Math.round(it.areaM2).toLocaleString('pt-BR')} m²)`;
+            lotIncRows = [
+                ...lotInc.primaryZones.map(z => `<tr><th>Zoneamento (${lotInc.useR02 ? 'Revisão R02' : 'Vigente'})</th><td><b>${esc(z.name)}</b> — ${fmtP(z)}</td></tr>`),
+                ...lotInc.primaryApps.map(a => `<tr><th>⚠️ Restrição Ambiental / APP</th><td><b>${esc(a.name)}</b> — ${fmtP(a)}</td></tr>`),
+                ...lotInc.envExtra.map(e => `<tr><th>Área Ambiental / UC</th><td><b>${esc(e.name)}</b> — ${fmtP(e)}</td></tr>`)
+            ].join('');
+        }
         const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Ficha - ${esc(featureName(props, layerDef))}</title>
             <style>
             body{font-family:'Segoe UI',Arial,sans-serif;color:#1e293b;margin:0;padding:24px 32px}
@@ -5816,6 +6176,7 @@ const GeoTools = (() => {
             <tr><th>Área aproximada</th><td>${esc(fmtArea(area))}</td></tr>
             <tr><th>Perímetro aproximado</th><td>${esc(fmtDist(per))}</td></tr>
             ${u ? `<tr><th>Ponto consultado (Lat/Lon)</th><td>${latlng.lat.toFixed(6)}, ${latlng.lng.toFixed(6)}</td></tr><tr><th>UTM 22S SIRGAS 2000</th><td>E ${u.x} &nbsp; N ${u.y}</td></tr>` : ''}</table>
+            ${lotIncRows ? `<h2>Análise de Incidência no Lote (Zoneamento &amp; APP)</h2><table>${lotIncRows}</table>` : ''}
             ${ov ? `<h2>Camadas incidentes no ponto</h2><table>${ov}</table>` : ''}
             ${attrs ? `<h2>Atributos Cadastrais</h2><table>${attrs}</table>` : ''}
             <div class="foot">Documento gerado pelo Geoportal Oficial de Matinhos (SIRGAS 2000). Consulte a Secretaria Municipal de Urbanismo e Planejamento Urbano para certidões oficiais.</div>
