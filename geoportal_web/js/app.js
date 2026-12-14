@@ -2144,21 +2144,30 @@ function setupSearch() {
             });
         }
 
-        // Buscar em plantas de loteamento (lote, inscrição, cadastro, logradouro)
-        ['planta_02_carlos_ilhe_i'].forEach(pid => {
+        // Buscar em plantas de loteamento (lote, quadra, inscrição, cadastro, logradouro)
+        const plantaIds = (configData && Array.isArray(configData.layers))
+            ? configData.layers.filter(l => l.type === 'planta').map(l => l.id)
+            : ['planta_02_carlos_ilhe_i', 'planta_03_carlos_ilhe_ii', 'planta_06_balneario_matinhos', 'planta_12_bela_vista', 'planta_14_felipe_mendes'];
+        plantaIds.forEach(pid => {
             if (layersMap[pid]) {
+                const layerCfg = (configData && Array.isArray(configData.layers))
+                    ? configData.layers.find(l => l.id === pid)
+                    : null;
                 layersMap[pid].eachLayer(layer => {
                     if (matches.length >= 20) return;
                     const props = layer.feature.properties || {};
                     const cod = String(props.cod_lote || '').trim();
+                    const quadra = String(props.Quadra || '').trim();
                     const inscr = String(props['Inscrição'] || '').trim();
                     const cad = String(props.Cadastro || '').trim();
+                    const logr = String(props['Logradouro - Nome'] || '').trim();
                     const lotDesc = String(props['Loteamento - Descrição'] || '').trim();
-                    const hay = `lote ${cod} ${inscr} ${cad} ${lotDesc} carlos ilhe ihle`.toLowerCase();
+                    const hay = `lote ${cod} quadra ${quadra} ${inscr} ${cad} ${logr} ${lotDesc} ${layerCfg ? layerCfg.title : ''}`.toLowerCase();
                     if (hay.includes(q)) {
+                        const prefix = quadra && quadra !== '000' ? `Q.${quadra} Lote ${cod}` : `Lote ${cod}`;
                         matches.push({
-                            title: `Lote ${cod} — ${lotDesc || '02_Planta_Carlos_Ilhe_I'}`,
-                            type: inscr ? `Inscr. ${inscr}` : 'Planta de Loteamento',
+                            title: `${prefix} — ${lotDesc || (layerCfg ? layerCfg.title : pid)}`,
+                            type: inscr ? `Inscr. ${inscr}${cad ? ' • Cad. ' + cad : ''}` : 'Planta de Loteamento',
                             layer: layer,
                             layerId: pid
                         });
