@@ -136,11 +136,12 @@
       "id": "zon_rev_r02_uc",
       "file": "zon_rev_r02_uc.geojson",
       "title": "Unidades de Conservação",
-      "desc": "Limite de Unidade de Conservação no projeto R02",
+      "desc": "5 Unidades de Conservação (Federal e Estadual — SNUC/CNUC) categorizadas por unidade",
       "group": "zoneamento_revisao",
       "subgroup": "01_Limites_e_Areas_Ambientais",
       "project": "Projeto_Zoneamento_REVISAO",
       "type": "polygon",
+      "categorized_by": "nome",
       "name_field": "nome",
       "color": "#234b23",
       "weight": 2.0,
@@ -148,7 +149,54 @@
       "fill": true,
       "fillColor": "#588157",
       "fillOpacity": 0.42,
-      "visible_default": false
+      "visible_default": false,
+      "categories": [
+        {
+          "value": "Parque Nacional de Saint-Hilaire/Lange",
+          "color": "#1b663e",
+          "stroke": "#0f4628",
+          "fillOpacity": 0.44,
+          "dashArray": "7, 4, 2, 4",
+          "weight": 2.0,
+          "label": "PARNA Saint-Hilaire/Lange"
+        },
+        {
+          "value": "Parque Nacional Marinho das Ilhas dos Currais",
+          "color": "#0091a5",
+          "stroke": "#005f73",
+          "fillOpacity": 0.42,
+          "dashArray": "7, 4, 2, 4",
+          "weight": 2.0,
+          "label": "PARNA Ilhas dos Currais"
+        },
+        {
+          "value": "Parque Estadual do Rio da Onça",
+          "color": "#588157",
+          "stroke": "#234b23",
+          "fillOpacity": 0.48,
+          "dashArray": "7, 4, 2, 4",
+          "weight": 2.0,
+          "label": "PE do Rio da Onça"
+        },
+        {
+          "value": "Estação Ecológica Rio das Pombas",
+          "color": "#66943c",
+          "stroke": "#375a19",
+          "fillOpacity": 0.45,
+          "dashArray": "7, 4, 2, 4",
+          "weight": 2.0,
+          "label": "ESEC Rio das Pombas"
+        },
+        {
+          "value": "Área de Proteção Ambiental Estadual de Guaratuba",
+          "color": "#91be78",
+          "stroke": "#2e692d",
+          "fillOpacity": 0.14,
+          "dashArray": "8, 5",
+          "weight": 2.2,
+          "label": "APA Estadual de Guaratuba"
+        }
+      ]
     },
     {
       "id": "zon_rev_r02_rotulos_logradouros",

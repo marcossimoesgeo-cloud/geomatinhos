@@ -1908,6 +1908,23 @@ function displayFeatureDetails(feature, layerDef, latlng) {
             const mz = props.macrozona ? ` &bull; Macrozona: <b>${props.macrozona}</b>` : '';
             zoneDesc = `<b>Proposta de Revisão R02 (em análise técnica)</b>${mz}${zoneDesc ? '<br>' + zoneDesc : ''}`;
         }
+    } else if (layerDef.id === 'restrito_zon_rev_r02_uc' || layerDef.id === 'zon_rev_r02_uc') {
+        const ucNome = props.nome || 'Unidade de Conservação';
+        const ucCat = Array.isArray(layerDef.categories)
+            ? layerDef.categories.find(c => c.value === ucNome)
+            : null;
+        title = ucNome;
+        badgeText = (props.esfera && props.grupo)
+            ? `${props.esfera} · ${props.grupo}`
+            : 'Unidade de Conservação';
+        badgeBg = (ucCat && ucCat.color) ? ucCat.color : '#234b23';
+        if (/^#91be78$/i.test(badgeBg)) badgeBg = '#2e692d';
+        const parts = [];
+        if (props.categoria) parts.push(`Categoria: <b>${props.categoria}</b>`);
+        if (props.cd_cnuc) parts.push(`CNUC: <b>${props.cd_cnuc}</b>`);
+        if (props.org_gestor) parts.push(`Órgão Gestor: ${props.org_gestor}`);
+        if (props.ato_criacao) parts.push(`Ato Legal: ${props.ato_criacao}`);
+        zoneDesc = parts.join(' &bull; ');
     } else if (layerDef.id === 'limite_bairros_ipm' || layerDef.id === 'restrito_viario_rev_bairros_saneada') {
         title = props.bairro || props.Layer || 'Bairro';
         badgeText = layerDef.id === 'restrito_viario_rev_bairros_saneada' ? 'Bairro (Base Saneada)' : 'Bairro / Balneário';

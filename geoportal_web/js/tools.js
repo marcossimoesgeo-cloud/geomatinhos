@@ -4757,9 +4757,14 @@ const GeoTools = (() => {
             || def.categories.find(c => c.value === null);
         const fillColor = (cat && cat.color) ? cat.color : (def.fillColor || '#94a3b8');
         const strokeColor = (cat && cat.stroke) ? cat.stroke : (def.color || '#232323');
-        let fillOpacity = def.fillOpacity != null ? def.fillOpacity : 0.65;
+        let fillOpacity = (cat && cat.fillOpacity != null)
+            ? cat.fillOpacity
+            : (def.fillOpacity != null ? def.fillOpacity : 0.65);
         let strokeOpacity = 0.85;
-        let weight = def.weight != null ? def.weight : 1.1;
+        let weight = (cat && cat.weight != null)
+            ? cat.weight
+            : (def.weight != null ? def.weight : 1.1);
+        const dashArray = (cat && cat.dashArray !== undefined) ? cat.dashArray : (def.dashArray || null);
 
         if (def.is_zoneamento) {
             const slider = $('opacity-slider');
@@ -4785,7 +4790,7 @@ const GeoTools = (() => {
             color: strokeColor,
             weight,
             opacity: strokeOpacity,
-            dashArray: def.dashArray || null,
+            dashArray,
             fill: def.fill !== false,
             fillColor,
             fillOpacity
@@ -4831,6 +4836,13 @@ const GeoTools = (() => {
             }
             return `background: ${esc(def.color || '#16a34a')}; height: 5px; align-self: center; border: 1px solid rgba(15,23,42,0.25);`;
         }
+        if (def.type === 'polygon' && !def.is_zoneamento && Array.isArray(def.categories) && def.categories.length >= 2) {
+            const cols = def.categories.filter(c => c.color).slice(0, 5).map(c => c.color);
+            if (cols.length >= 2) {
+                const borderStyle = def.dashArray ? 'dashed' : 'solid';
+                return `background: linear-gradient(135deg, ${cols.join(', ')}); border: 1.5px ${borderStyle} ${esc(def.color || '#234b23')};`;
+            }
+        }
         const borderStyle = def.dashArray ? 'dashed' : 'solid';
         const bg = def.fill === false ? 'transparent' : esc(def.fillColor || def.color || '#16a34a');
         return `background:${bg};border:2px ${borderStyle} ${esc(def.color || '#14532d')};`;
@@ -4843,6 +4855,16 @@ const GeoTools = (() => {
                 const shortLbl = String(c.label || c.value || '').split(' - ')[0];
                 return `<span class="line-legend-item" title="${esc(c.label || c.value || '')}"><i class="line-sw" style="width:10px;height:10px;border-radius:2px;background:${esc(c.color)};border:1px solid rgba(15,23,42,0.45);"></i>${esc(shortLbl)}</span>`;
             });
+            return `<span class="line-legend">${items.join('')}</span>`;
+        }
+        if (def.type === 'polygon') {
+            const items = def.categories
+                .filter(c => c.value !== null || c.label)
+                .map(c => {
+                    const borderStyle = c.dashArray ? 'dashed' : 'solid';
+                    const strokeCol = c.stroke || def.color || '#234b23';
+                    return `<span class="line-legend-item" title="${esc(c.value || c.label || '')}"><i class="line-sw" style="width:10px;height:10px;border-radius:2px;background:${esc(c.color)};border:1.5px ${borderStyle} ${esc(strokeCol)};"></i>${esc(c.label || c.value || '')}</span>`;
+                });
             return `<span class="line-legend">${items.join('')}</span>`;
         }
         if (def.type !== 'line') return '';
@@ -5313,7 +5335,9 @@ const GeoTools = (() => {
                         const areaTxt = p.area_km2 != null
                             ? ` · ${Number(p.area_km2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} km²`
                             : (p.area_m2 ? ` · ${Number(p.area_m2).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m² (${Number(p.area_ha || (p.area_m2 / 10000)).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha)` : '');
-                        const macroTxt = (def.is_zoneamento && p.macrozona) ? ` <span style="opacity:.85;">(${esc(p.macrozona)})</span>` : '';
+                        const macroTxt = (def.is_zoneamento && p.macrozona)
+                            ? ` <span style="opacity:.85;">(${esc(p.macrozona)})</span>`
+                            : ((p.esfera && p.grupo) ? ` <span style="opacity:.85;">(${esc(p.esfera)} · ${esc(p.grupo)})</span>` : '');
                         layer.bindTooltip(`<i class="fa-solid fa-lock"></i> <b>${esc(featureName(p, def))}</b>${macroTxt}${areaTxt}`, { sticky: true });
                     }
                     setupFeatureInteractions(feature, layer, def);
