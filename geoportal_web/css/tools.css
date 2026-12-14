@@ -429,14 +429,20 @@ body.dark .vx-table th { background: #0f172a; color: #5eead4; }
 .layer-zoom-hint.waiting { color: #b45309; font-weight: 700; }
 
 /* Rótulos rotacionados e marcadores de pontos da revisão R02 */
-.r02-street-label { pointer-events: none; background: transparent !important; border: none !important; }
+.r02-street-label { pointer-events: none !important; background: transparent !important; border: none !important; overflow: visible !important; }
 .r02-street-label span {
+    position: absolute;
+    left: 0;
+    top: 0;
     display: inline-block;
     white-space: nowrap;
     font-family: "Segoe UI", Arial, sans-serif;
-    font-weight: 700;
-    letter-spacing: 0.2px;
+    font-weight: 800;
+    letter-spacing: 0.25px;
     line-height: 1;
+    transform-origin: center center;
+    paint-order: stroke fill;
+    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.92);
 }
 .r02-point-marker { background: transparent !important; border: none !important; }
 

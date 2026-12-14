@@ -61,7 +61,7 @@ const GeoTools = (() => {
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const SKIP_PROPS = new Set(['fid', 'color', 'Shape_Leng', 'Shape_Le_1', 'drn_pk', 'drn_pk_2']);
-    const NAME_KEYS = ['cod_lote', 'Loteamento', 'Loteamento - Descrição', 'Layer', 'nome', 'Nome', 'NOME', 'name', 'Name', 'Inscrição', 'inscricao', 'Inscricao'];
+    const NAME_KEYS = ['Logradouro', 'nome_logradouro', 'cod_lote', 'Loteamento', 'Loteamento - Descrição', 'Layer', 'nome', 'Nome', 'NOME', 'name', 'Name', 'Inscrição', 'inscricao', 'Inscricao'];
 
     /* ---------- utilidades ---------- */
     function toast(msg, type = 'info', ms = 3500) {
@@ -403,12 +403,13 @@ const GeoTools = (() => {
     /* ---------- BUSCA AVANÇADA ---------- */
     function buildSearchPanel(body) {
         body.innerHTML = `
-            <div class="tp-row"><input type="text" id="adv-q" class="tp-input" placeholder="Inscrição, loteamento, bairro, zona, nome..." autocomplete="off"></div>
+            <div class="tp-row"><input type="text" id="adv-q" class="tp-input" placeholder="Rua, inscrição, loteamento, bairro, zona..." autocomplete="off"></div>
             <div class="tp-row two">
                 <select id="adv-scope" class="tp-input">
                     <option value="all">Todos os campos</option>
+                    <option value="Logradouro">Logradouro / Rua</option>
                     <option value="Loteamento">Loteamento</option>
-                    <option value="Bairro">Bairro (loteamentos)</option>
+                    <option value="Bairro">Bairro</option>
                     <option value="Layer">Zona / Bairro IPM</option>
                     <option value="nome">Nome (parques, praças...)</option>
                 </select>
@@ -428,13 +429,37 @@ const GeoTools = (() => {
         const terms = norm(q).trim().split(/\s+/).filter(Boolean);
         const out = [];
         if (!terms.length) return out;
+        const groupedStreets = new Map();
         eachFeatureLayer((l, id, restr) => {
             if (onlyVisible && !map.hasLayer(layersMap[id])) return;
             const p = l.feature.properties || {};
-            const hay = scope === 'all'
-                ? norm(Object.entries(p).filter(([k]) => !SKIP_PROPS.has(k)).map(([, v]) => v).join(' '))
-                : norm(p[scope]);
-            if (terms.every(t => hay.includes(t))) out.push({ l, id, restr });
+            let hay = '';
+            if (scope === 'all') {
+                hay = norm(Object.entries(p).filter(([k]) => !SKIP_PROPS.has(k)).map(([, v]) => v).join(' '));
+            } else if (scope === 'Logradouro') {
+                hay = norm([p.Logradouro, p.Nome, p.nome_logradouro, p['Logradouro - Nome']].filter(Boolean).join(' '));
+            } else {
+                hay = norm(p[scope]);
+            }
+            if (!hay || !terms.every(t => hay.includes(t))) return;
+
+            // Agrupa múltiplos segmentos da mesma rua na mesma camada para evitar 30 resultados duplicados
+            const isStreetFeat = !!(p.Logradouro || p.nome_logradouro || (l.layerDef && l.layerDef.type === 'line' && p.Nome));
+            if (isStreetFeat) {
+                const sName = String(p.Logradouro || p.nome_logradouro || p.Nome || '').trim();
+                const key = id + '|' + norm(sName);
+                const lb = l.getBounds ? l.getBounds() : (l.getLatLng ? L.latLngBounds([l.getLatLng(), l.getLatLng()]) : null);
+                const prev = groupedStreets.get(key);
+                if (prev) {
+                    if (lb && prev.bounds) prev.bounds.extend(lb);
+                    return;
+                }
+                const rec = { l, id, restr, isStreet: true, bounds: lb ? L.latLngBounds(lb.getSouthWest(), lb.getNorthEast()) : null };
+                groupedStreets.set(key, rec);
+                out.push(rec);
+            } else {
+                out.push({ l, id, restr });
+            }
         });
         return out;
     }
@@ -448,24 +473,46 @@ const GeoTools = (() => {
         const LIMIT = 60;
         count.textContent = found.length ? `${found.length} resultado(s)${found.length > LIMIT ? ` — mostrando os ${LIMIT} primeiros` : ''}` : 'Nenhum resultado encontrado.';
         res.innerHTML = '';
-        found.slice(0, LIMIT).forEach(({ l, id, restr }) => {
+        found.slice(0, LIMIT).forEach(rec => {
+            const { l, id, restr } = rec;
             const p = l.feature.properties || {};
             const d = document.createElement('div');
             d.className = 'adv-item';
             const sub = [layerTitle(l, id), p.Bairro].filter(Boolean).join(' · ');
             d.innerHTML = `<b>${esc(featureName(p, l.layerDef))}</b><span>${restr ? '<i class="fa-solid fa-lock"></i> ' : ''}${esc(sub)}</span>`;
-            d.addEventListener('click', () => goToFeature(l, id));
+            d.addEventListener('click', () => goToFeature(l, id, rec.bounds, rec.isStreet));
             res.appendChild(d);
         });
     }
 
-    function goToFeature(l, id) {
+    function goToFeature(l, id, customBounds, isStreet) {
         const g = layersMap[id];
-        if (g && !map.hasLayer(g)) { g.addTo(map); const cb = $('layer-' + id); if (cb) cb.checked = true; }
-        const b = l.getBounds ? l.getBounds() : L.latLngBounds([l.getLatLng(), l.getLatLng()]);
-        map.fitBounds(b, { padding: [60, 60], maxZoom: 18 });
+        if (g && !map.hasLayer(g)) {
+            const cb = $('layer-' + id);
+            if (cb && !cb.checked) {
+                cb.checked = true;
+                cb.dispatchEvent(new Event('change'));
+            } else {
+                g.addTo(map);
+            }
+        }
+        if (isStreet && window.viarioLabelsEnabledMap && window.viarioIndexMap && window.viarioIndexMap[id] && !window.viarioLabelsEnabledMap[id]) {
+            window.viarioLabelsEnabledMap[id] = true;
+            if (window.syncViarioLabelButtons) window.syncViarioLabelButtons();
+            if (window.updateViarioLabels) window.updateViarioLabels();
+        }
+        const b = (customBounds && customBounds.isValid())
+            ? customBounds
+            : (l.getBounds ? l.getBounds() : L.latLngBounds([l.getLatLng(), l.getLatLng()]));
+        const def = l.layerDef || state.restrictedDefsById.get(id);
+        const sw = b.getSouthWest(), ne = b.getNorthEast();
+        if (sw.equals(ne)) {
+            map.setView(sw, Math.max(map.getZoom(), (def && def.min_zoom) ? def.min_zoom : 17));
+        } else {
+            map.fitBounds(b, { padding: [60, 60], maxZoom: 18 });
+        }
         const prev = window.GEO_TOOL_BUSY; window.GEO_TOOL_BUSY = false;
-        l.fire('click', { latlng: b.getCenter() });
+        if (l.fire) l.fire('click', { latlng: b.getCenter() });
         window.GEO_TOOL_BUSY = prev;
     }
 
@@ -5239,17 +5286,46 @@ const GeoTools = (() => {
         }
     }
 
-    function buildPointLabelIcon(text, angle, def) {
-        const rot = -(Number(angle) || 0); // QGIS: anti-horário positivo → CSS: horário positivo
-        const size = def.label_size || 11;
-        const color = def.label_color || '#191919';
+    function normalizeLabelAngle(angle) {
+        let rot = (-(Number(angle) || 0)) % 360; // QGIS anti-horário → CSS horário
+        if (rot > 180) rot -= 360;
+        if (rot < -180) rot += 360;
+        // Garante leitura sempre da esquerda para a direita (nunca de cabeça para baixo)
+        if (rot > 90) rot -= 180;
+        else if (rot < -90) rot += 180;
+        return Math.round(rot * 10) / 10;
+    }
+
+    function buildPointLabelIcon(text, angle, def, fontSizeOverride) {
+        const rot = normalizeLabelAngle(angle);
+        const size = fontSizeOverride || def.label_size || 11;
+        const color = def.label_color || '#0f172a';
         const halo = def.label_halo || '#ffffff';
         return L.divIcon({
             className: 'r02-street-label',
-            html: `<span style="transform:translate(-50%,-50%) rotate(${rot}deg);font-size:${size}px;color:${color};text-shadow:0 0 2px ${halo},0 0 2px ${halo},0 0 3px ${halo},1px 1px 0 ${halo},-1px -1px 0 ${halo};">${esc(text)}</span>`,
+            html: `<span style="transform:translate(-50%,-50%) rotate(${rot}deg);font-size:${size}px;color:${color};-webkit-text-stroke:2.8px ${halo};">${esc(text)}</span>`,
             iconSize: [0, 0],
             iconAnchor: [0, 0]
         });
+    }
+
+    function obbLabelOverlap(a, b) {
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const maxR = a.r + b.r;
+        if (dx * dx + dy * dy >= maxR * maxR) return false;
+        let t = Math.abs(dx * a.cos + dy * a.sin);
+        let rb = b.hw * Math.abs(a.cos * b.cos + a.sin * b.sin) + b.hh * Math.abs(-a.cos * b.sin + a.sin * b.cos);
+        if (t > a.hw + rb) return false;
+        t = Math.abs(-dx * a.sin + dy * a.cos);
+        rb = b.hw * Math.abs(-a.sin * b.cos + a.cos * b.sin) + b.hh * Math.abs(a.sin * b.sin + a.cos * b.cos);
+        if (t > a.hh + rb) return false;
+        t = Math.abs(dx * b.cos + dy * b.sin);
+        let ra = a.hw * Math.abs(b.cos * a.cos + b.sin * a.sin) + a.hh * Math.abs(-b.cos * a.sin + b.sin * a.cos);
+        if (t > ra + b.hw) return false;
+        t = Math.abs(-dx * b.sin + dy * b.cos);
+        ra = a.hw * Math.abs(-b.sin * a.cos + b.cos * a.sin) + a.hh * Math.abs(b.sin * a.sin + b.cos * a.cos);
+        if (t > ra + b.hh) return false;
+        return true;
     }
 
     function buildMarkerIcon(def) {
@@ -5265,19 +5341,77 @@ const GeoTools = (() => {
     function buildRestrictedLayerFromData(def, data) {
         let group;
         if (def.type === 'label') {
-            // Rótulos de logradouros (pontos com nome e ângulo de rotação, como no QGIS)
+            // Rótulos de logradouros (pontos com nome e ângulo normalizado + recorte por viewport + anticolisão OBB)
             const labelField = def.label_field || 'nome_logradouro';
             const angleField = def.angle_field || 'angulo_rotacao';
             group = L.layerGroup();
+            const items = [];
             (data.features || []).forEach(f => {
                 if (!f || !f.geometry || f.geometry.type !== 'Point') return;
                 const p = f.properties || {};
-                const txt = p[labelField];
-                if (!txt) return;
+                const txt = String(p[labelField] || '').trim();
+                if (!txt || txt === 'NULL' || txt === '-') return;
                 const [lng, lat] = f.geometry.coordinates;
-                const mk = L.marker([lat, lng], { icon: buildPointLabelIcon(txt, p[angleField], def), interactive: false, keyboard: false });
-                mk._labelMeta = { text: String(txt), angle: -(Number(p[angleField]) || 0), yOffset: 0, fontSize: def.label_size || 11 };
-                group.addLayer(mk);
+                const rot = normalizeLabelAngle(p[angleField]);
+                const isMajor = /^(AVENIDA|AV\.|RODOVIA|ROD\.|ESTRADA|PR-\d+)/i.test(txt);
+                items.push({ feature: f, lat, lng, text: txt, rawAngle: p[angleField], rot, isMajor });
+            });
+            items.sort((a, b) => (a.isMajor !== b.isMajor ? (a.isMajor ? -1 : 1) : b.text.length - a.text.length));
+            group._r02LabelItems = items;
+            group._r02LayerDef = def;
+
+            const renderVisibleLabels = () => {
+                if (!window.map || !map.hasLayer(group)) return;
+                group.clearLayers();
+                const z = map.getZoom();
+                if (def.min_zoom && z < def.min_zoom) return;
+                const bounds = map.getBounds().pad(0.08);
+                const fontSize = z >= 18 ? 12 : (z >= 17 ? 11 : 10);
+                const dedupeDistSq = (z >= 18 ? 120 : 165) ** 2;
+                const placedBoxes = [];
+                const placedByName = {};
+
+                for (let i = 0; i < items.length; i++) {
+                    const it = items[i];
+                    if (!bounds.contains([it.lat, it.lng])) continue;
+                    const pt = map.latLngToContainerPoint([it.lat, it.lng]);
+
+                    const exList = placedByName[it.text];
+                    if (exList && exList.some(e => ((e.x - pt.x) ** 2 + (e.y - pt.y) ** 2) < dedupeDistSq)) continue;
+
+                    const rad = it.rot * Math.PI / 180;
+                    const hw = (it.text.length * fontSize * 0.58 + 10) * 0.5;
+                    const hh = (fontSize + 7) * 0.5;
+                    const obb = { x: pt.x, y: pt.y, hw, hh, cos: Math.cos(rad), sin: Math.sin(rad), r: Math.hypot(hw, hh) };
+                    let hit = false;
+                    for (let k = 0; k < placedBoxes.length; k++) {
+                        if (obbLabelOverlap(obb, placedBoxes[k])) { hit = true; break; }
+                    }
+                    if (hit) continue;
+
+                    placedBoxes.push(obb);
+                    if (!placedByName[it.text]) placedByName[it.text] = [];
+                    placedByName[it.text].push({ x: pt.x, y: pt.y });
+
+                    const mk = L.marker([it.lat, it.lng], {
+                        icon: buildPointLabelIcon(it.text, it.rawAngle, def, fontSize),
+                        interactive: false,
+                        keyboard: false
+                    });
+                    mk.feature = it.feature;
+                    mk.layerDef = def;
+                    mk._labelMeta = { text: it.text, angle: it.rot, yOffset: 0, fontSize };
+                    group.addLayer(mk);
+                }
+            };
+
+            group.on('add', () => {
+                renderVisibleLabels();
+                if (window.map) map.on('moveend zoomend', renderVisibleLabels);
+            });
+            group.on('remove', () => {
+                if (window.map) map.off('moveend zoomend', renderVisibleLabels);
+                group.clearLayers();
             });
         } else if (def.type === 'point') {
             const icon = buildMarkerIcon(def);

@@ -161,7 +161,7 @@ header.app-header {
     border-radius: 8px;
     box-shadow: var(--shadow-lg);
     border: 1px solid var(--border);
-    max-height: 280px;
+    max-height: 360px;
     overflow-y: auto;
     z-index: 2000;
     display: none;
@@ -176,6 +176,14 @@ header.app-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 10px;
+}
+
+.search-item-title {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .search-item:hover {
@@ -1491,6 +1499,7 @@ input:checked + .slider:before {
     letter-spacing: 0.25px;
     -webkit-text-stroke: 2.8px #000000;
     paint-order: stroke fill;
+    transform-origin: center center;
     text-stroke: 2.8px #000000;
     text-shadow: 0 0 2px #000000, 0 0 4px #000000 !important;
     transform-origin: center center;

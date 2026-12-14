@@ -2090,93 +2090,232 @@ function calculateApproxArea(geometry) {
  */
 function setupSearch() {
     const searchInput = document.getElementById('search-input');
+    const searchBtn = document.getElementById('search-btn');
     const searchResults = document.getElementById('search-results');
+    if (!searchInput || !searchResults) return;
 
-    searchInput.addEventListener('input', (e) => {
-        const q = e.target.value.toLowerCase().trim();
-        if (q.length < 2) {
-            searchResults.style.display = 'none';
-            searchResults.innerHTML = '';
+    const normText = (s) => String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[.,\-_/]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const expandStreetTerm = (t) => {
+        if (t === 'av') return ['av', 'avenida'];
+        if (t === 'r') return ['r', 'rua'];
+        if (t === 'tv' || t === 'trav') return ['tv', 'trav', 'travessa'];
+        if (t === 'rod') return ['rod', 'rodovia'];
+        if (t === 'est' || t === 'estr') return ['est', 'estr', 'estrada'];
+        if (t === 'baln') return ['baln', 'balneario'];
+        return [t];
+    };
+
+    const matchesTokens = (hayNorm, tokenGroups) => {
+        if (!hayNorm || !tokenGroups.length) return false;
+        return tokenGroups.every(alts => alts.some(a => hayNorm.includes(a)));
+    };
+
+    const scoreText = (titleNorm, qNorm, baseBonus) => {
+        let s = baseBonus || 0;
+        if (titleNorm === qNorm) s += 100;
+        else if (titleNorm.startsWith(qNorm)) s += 60;
+        else if (titleNorm.includes(qNorm)) s += 30;
+        // Bônus se bater logo após "rua " / "avenida " / "travessa "
+        const stripped = titleNorm.replace(/^(rua|avenida|av|travessa|trav|rodovia|estrada|alameda|praca)\s+/, '');
+        if (stripped === qNorm) s += 95;
+        else if (stripped.startsWith(qNorm)) s += 55;
+        return s;
+    };
+
+    let currentMatches = [];
+
+    const selectMatch = (m) => {
+        searchResults.style.display = 'none';
+        searchInput.value = m.title;
+
+        if (m.zoneKey) {
+            if (sidebar) sidebar.classList.remove('collapsed');
+            const tabCamadasBtn = document.getElementById('tab-btn-camadas');
+            if (tabCamadasBtn) tabCamadasBtn.click();
+            const select = document.getElementById('zone-filter-select');
+            if (select) {
+                select.value = m.zoneKey;
+                select.dispatchEvent(new Event('change'));
+            }
             return;
         }
 
+        if (m.layerId && layersMap[m.layerId] && !map.hasLayer(layersMap[m.layerId])) {
+            const cb = document.getElementById('layer-' + m.layerId);
+            if (cb && !cb.checked) {
+                cb.checked = true;
+                cb.dispatchEvent(new Event('change'));
+            } else {
+                layersMap[m.layerId].addTo(map);
+            }
+        }
+
+        // Para ruas/logradouros, ativa também os rótulos da camada viária para leitura imediata
+        if (m.isStreet && m.layerId && window.viarioLabelsEnabledMap && !window.viarioLabelsEnabledMap[m.layerId]) {
+            if (window.viarioIndexMap && window.viarioIndexMap[m.layerId]) {
+                window.viarioLabelsEnabledMap[m.layerId] = true;
+                if (window.syncViarioLabelButtons) window.syncViarioLabelButtons();
+                if (window.updateViarioLabels) window.updateViarioLabels();
+            }
+        }
+
+        if (m.bounds && m.bounds.isValid()) {
+            const sw = m.bounds.getSouthWest(), ne = m.bounds.getNorthEast();
+            if (sw.equals(ne)) {
+                map.setView(sw, Math.max(map.getZoom(), 17));
+            } else {
+                map.fitBounds(m.bounds, { padding: [55, 55], maxZoom: 18 });
+            }
+            if (m.layer && m.layer.fire) {
+                const center = m.bounds.getCenter();
+                m.layer.fire('click', { latlng: center });
+            }
+        } else if (m.layer) {
+            const b = m.layer.getBounds ? m.layer.getBounds() : (m.layer.getLatLng ? L.latLngBounds([m.layer.getLatLng(), m.layer.getLatLng()]) : null);
+            if (b && b.isValid()) {
+                map.fitBounds(b, { padding: [50, 50], maxZoom: 18 });
+                if (m.layer.fire) m.layer.fire('click', { latlng: b.getCenter() });
+            }
+        }
+    };
+
+    const runQuickSearch = () => {
+        const raw = searchInput.value.trim();
+        const qNorm = normText(raw);
+        if (qNorm.length < 2) {
+            searchResults.style.display = 'none';
+            searchResults.innerHTML = '';
+            currentMatches = [];
+            return;
+        }
+
+        const rawTokens = qNorm.split(' ').filter(Boolean);
+        const tokenGroups = rawTokens.map(expandStreetTerm);
         const matches = [];
 
-        // Buscar nos bairros
+        // 1. Buscar em logradouros / ruas (PRIORIDADE — todas as bases viárias carregadas, agrupando trechos da mesma rua)
+        const streetLayerIds = [
+            'restrito_viario_rev_malha_unificada',
+            'malha_viaria',
+            'hierarquia_vias',
+            'malha_viaria_ibge',
+            'restrito_viario_rev_rotulos'
+        ];
+        const streetMap = new Map();
+        streetLayerIds.forEach((sid, priorityIdx) => {
+            const grp = layersMap[sid];
+            if (!grp) return;
+            const handleEntry = (sName, bairroVal, lb, layerObj) => {
+                if (!sName || sName === 'NULL' || sName === '-' || /^(RUA IRREGULAR|SEM NOME|S\/N)$/i.test(sName)) return;
+                const sNorm = normText(sName);
+                if (!matchesTokens(sNorm, tokenGroups)) return;
+
+                let entry = streetMap.get(sNorm);
+                if (!entry) {
+                    const bairro = bairroVal ? ` · ${bairroVal}` : '';
+                    const isRev = sid.startsWith('restrito_');
+                    entry = {
+                        title: sName,
+                        type: (isRev ? 'Logradouro (Revisão R02)' : 'Logradouro / Rua') + bairro,
+                        layer: layerObj,
+                        layerId: sid,
+                        isStreet: true,
+                        bounds: lb ? L.latLngBounds(lb.getSouthWest(), lb.getNorthEast()) : null,
+                        score: scoreText(sNorm, qNorm, isRev ? 38 : 35) - priorityIdx * 2
+                    };
+                    streetMap.set(sNorm, entry);
+                } else if (lb) {
+                    if (entry.bounds) entry.bounds.extend(lb);
+                    else entry.bounds = L.latLngBounds(lb.getSouthWest(), lb.getNorthEast());
+                }
+            };
+
+            if (Array.isArray(grp._r02LabelItems)) {
+                grp._r02LabelItems.forEach(it => {
+                    const lb = L.latLngBounds([[it.lat, it.lng], [it.lat, it.lng]]);
+                    handleEntry(it.text, '', lb, null);
+                });
+            } else if (grp.eachLayer) {
+                grp.eachLayer(layer => {
+                    const props = (layer.feature && layer.feature.properties) || {};
+                    const sName = String(props.Logradouro || props.Nome || props.nome_logradouro || '').trim();
+                    let lb = null;
+                    if (layer.getBounds && layer.getBounds().isValid()) lb = layer.getBounds();
+                    else if (layer.getLatLng) { const ll = layer.getLatLng(); lb = L.latLngBounds([ll, ll]); }
+                    handleEntry(sName, props.Bairro || '', lb, layer);
+                });
+            }
+        });
+        Array.from(streetMap.values())
+            .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+            .slice(0, 12)
+            .forEach(item => matches.push(item));
+
+        // 2. Buscar nos bairros
         if (layersMap['limite_bairros_ipm']) {
+            let bCount = 0;
             layersMap['limite_bairros_ipm'].eachLayer(layer => {
-                const bName = (layer.feature.properties.Layer || '').toLowerCase();
-                if (bName.includes(q)) {
+                if (bCount >= 6) return;
+                const rawName = (layer.feature && layer.feature.properties && layer.feature.properties.Layer) || '';
+                const bNorm = normText(rawName);
+                if (matchesTokens(bNorm, tokenGroups)) {
+                    bCount++;
                     matches.push({
-                        title: layer.feature.properties.Layer,
+                        title: rawName,
                         type: 'Bairro/Balneário',
-                        layer: layer
+                        layer: layer,
+                        layerId: 'limite_bairros_ipm',
+                        bounds: layer.getBounds ? layer.getBounds() : null,
+                        score: scoreText(bNorm, qNorm, 30)
                     });
                 }
             });
         }
 
-        // Buscar nas zonas
+        // 3. Buscar nas zonas
         Object.keys(ZONE_CONFIG).forEach(zk => {
-            if (zk.toLowerCase().includes(q)) {
+            const zNorm = normText(zk);
+            if (matchesTokens(zNorm, tokenGroups)) {
                 matches.push({
                     title: zk,
                     type: 'Zona de Uso',
-                    zoneKey: zk
+                    zoneKey: zk,
+                    score: scoreText(zNorm, qNorm, 28)
                 });
             }
         });
 
-        // Buscar em loteamentos
+        // 4. Buscar em loteamentos
         if (layersMap['loteamento_por_bairro']) {
+            let lotCount = 0;
             layersMap['loteamento_por_bairro'].eachLayer(layer => {
-                const props = layer.feature.properties || {};
-                const lName = (props.Loteamento || '').toLowerCase();
-                const bName = (props.Bairro || '').toLowerCase();
-                if (lName.includes(q) || (bName && bName.includes(q))) {
+                if (lotCount >= 6) return;
+                const props = (layer.feature && layer.feature.properties) || {};
+                const lRaw = props.Loteamento || '';
+                const bRaw = props.Bairro || '';
+                const hay = normText(`${lRaw} ${bRaw}`);
+                if (matchesTokens(hay, tokenGroups)) {
+                    lotCount++;
                     matches.push({
-                        title: props.Loteamento,
-                        type: props.Bairro ? `Loteamento (${props.Bairro})` : 'Loteamento',
+                        title: lRaw,
+                        type: bRaw ? `Loteamento (${bRaw})` : 'Loteamento',
                         layer: layer,
-                        layerId: 'loteamento_por_bairro'
+                        layerId: 'loteamento_por_bairro',
+                        bounds: layer.getBounds ? layer.getBounds() : null,
+                        score: scoreText(normText(lRaw), qNorm, 20)
                     });
                 }
             });
         }
 
-        // Buscar em plantas de loteamento (lote, quadra, inscrição, cadastro, logradouro)
-        const plantaIds = (configData && Array.isArray(configData.layers))
-            ? configData.layers.filter(l => l.type === 'planta').map(l => l.id)
-            : ['planta_02_carlos_ilhe_i', 'planta_03_carlos_ilhe_ii', 'planta_06_balneario_matinhos', 'planta_12_bela_vista', 'planta_14_felipe_mendes'];
-        plantaIds.forEach(pid => {
-            if (layersMap[pid]) {
-                const layerCfg = (configData && Array.isArray(configData.layers))
-                    ? configData.layers.find(l => l.id === pid)
-                    : null;
-                layersMap[pid].eachLayer(layer => {
-                    if (matches.length >= 20) return;
-                    const props = layer.feature.properties || {};
-                    const cod = String(props.cod_lote || '').trim();
-                    const quadra = String(props.Quadra || '').trim();
-                    const inscr = String(props['Inscrição'] || '').trim();
-                    const cad = String(props.Cadastro || '').trim();
-                    const logr = String(props['Logradouro - Nome'] || '').trim();
-                    const lotDesc = String(props['Loteamento - Descrição'] || '').trim();
-                    const hay = `lote ${cod} quadra ${quadra} ${inscr} ${cad} ${logr} ${lotDesc} ${layerCfg ? layerCfg.title : ''}`.toLowerCase();
-                    if (hay.includes(q)) {
-                        const prefix = quadra && quadra !== '000' ? `Q.${quadra} Lote ${cod}` : `Lote ${cod}`;
-                        matches.push({
-                            title: `${prefix} — ${lotDesc || (layerCfg ? layerCfg.title : pid)}`,
-                            type: inscr ? `Inscr. ${inscr}${cad ? ' • Cad. ' + cad : ''}` : 'Planta de Loteamento',
-                            layer: layer,
-                            layerId: pid
-                        });
-                    }
-                });
-            }
-        });
-
-        // Buscar em parques
+        // 5. Buscar em parques / UCs
         [
             'parque_saint_hilaire', 'parque_estadual_riodaonca', 'parque_municipal_morrodoboi',
             'parque_municipal_praiagrande', 'parque_municipal_sambaqui', 'parque_municipal_sertaozinho',
@@ -2184,89 +2323,102 @@ function setupSearch() {
         ].forEach(pid => {
             if (layersMap[pid]) {
                 layersMap[pid].eachLayer(layer => {
-                    const pName = (layer.feature.properties.nome || layer.feature.properties.Layer || pid).toLowerCase();
-                    if (pName.includes(q) || pid.includes(q)) {
+                    const pRaw = (layer.feature && layer.feature.properties && (layer.feature.properties.nome || layer.feature.properties.Layer)) || pid;
+                    const pNorm = normText(`${pRaw} ${pid}`);
+                    if (matchesTokens(pNorm, tokenGroups)) {
                         matches.push({
-                            title: layer.feature.properties.nome || layer.feature.properties.Layer || pid,
+                            title: pRaw,
                             type: 'Unidade de Conservação',
-                            layer: layer
+                            layer: layer,
+                            layerId: pid,
+                            bounds: layer.getBounds ? layer.getBounds() : null,
+                            score: scoreText(normText(pRaw), qNorm, 22)
                         });
                     }
                 });
             }
         });
 
-        // Buscar em logradouros (malha viária e hierarquia de vias)
-        const streetLayers = ['malha_viaria', 'hierarquia_vias'];
-        const addedStreets = new Set();
-        streetLayers.forEach(sid => {
-            if (layersMap[sid]) {
-                layersMap[sid].eachLayer(layer => {
-                    if (matches.length >= 20) return;
-                    const props = layer.feature.properties || {};
-                    const sName = (props.Logradouro || props.Nome || '').trim();
-                    if (sName && sName !== 'NULL' && sName.toLowerCase().includes(q)) {
-                        if (!addedStreets.has(sName)) {
-                            addedStreets.add(sName);
-                            matches.push({
-                                title: sName,
-                                type: 'Logradouro / Rua',
-                                layer: layer,
-                                layerId: sid
-                            });
-                        }
-                    }
-                });
-            }
+        // 6. Buscar em plantas de loteamento (limite próprio para nunca sufocar ruas/bairros)
+        const cfgLayers = (typeof configData !== 'undefined' && configData && Array.isArray(configData.layers))
+            ? configData.layers
+            : ((window.GEO_CONFIG && Array.isArray(window.GEO_CONFIG.layers)) ? window.GEO_CONFIG.layers : null);
+        const plantaIds = cfgLayers
+            ? cfgLayers.filter(l => l.type === 'planta').map(l => l.id)
+            : ['planta_02_carlos_ilhe_i', 'planta_03_carlos_ilhe_ii', 'planta_06_balneario_matinhos', 'planta_12_bela_vista', 'planta_14_felipe_mendes'];
+        let plantaCount = 0;
+        const looksLikeLotQuery = /\d|\blote\b|\bquadra\b|\binscr|\bcad/.test(qNorm);
+        plantaIds.forEach(pid => {
+            if (plantaCount >= 8 || !layersMap[pid]) return;
+            const layerCfg = cfgLayers ? cfgLayers.find(l => l.id === pid) : null;
+            layersMap[pid].eachLayer(layer => {
+                if (plantaCount >= 8) return;
+                const props = (layer.feature && layer.feature.properties) || {};
+                const cod = String(props.cod_lote || '').trim();
+                const quadra = String(props.Quadra || '').trim();
+                const inscr = String(props['Inscrição'] || '').trim();
+                const cad = String(props.Cadastro || '').trim();
+                const logr = String(props['Logradouro - Nome'] || '').trim();
+                const lotDesc = String(props['Loteamento - Descrição'] || '').trim();
+                const hay = normText(`lote ${cod} quadra ${quadra} ${inscr} ${cad} ${logr} ${lotDesc} ${layerCfg ? layerCfg.title : ''}`);
+                if (matchesTokens(hay, tokenGroups)) {
+                    plantaCount++;
+                    const prefix = quadra && quadra !== '000' ? `Q.${quadra} Lote ${cod}` : `Lote ${cod}`;
+                    matches.push({
+                        title: `${prefix} — ${lotDesc || (layerCfg ? layerCfg.title : pid)}`,
+                        type: inscr ? `Inscr. ${inscr}${cad ? ' • Cad. ' + cad : ''}` : 'Planta de Loteamento',
+                        layer: layer,
+                        layerId: pid,
+                        bounds: layer.getBounds ? layer.getBounds() : null,
+                        score: scoreText(normText(prefix + ' ' + logr), qNorm, looksLikeLotQuery ? 26 : 5)
+                    });
+                }
+            });
         });
 
-        if (matches.length === 0) {
+        matches.sort((a, b) => (b.score || 0) - (a.score || 0) || a.title.localeCompare(b.title));
+        currentMatches = matches.slice(0, 14);
+
+        if (currentMatches.length === 0) {
             searchResults.innerHTML = `<div class="search-item" style="color: var(--text-muted);">Nenhum resultado encontrado</div>`;
             searchResults.style.display = 'block';
             return;
         }
 
         searchResults.innerHTML = '';
-        matches.slice(0, 8).forEach(m => {
+        currentMatches.forEach(m => {
             const div = document.createElement('div');
             div.className = 'search-item';
             div.innerHTML = `
-                <span>${m.title}</span>
+                <span class="search-item-title">${m.isStreet ? '<i class="fa-solid fa-road" style="color:#0d3b66;margin-right:6px;font-size:0.75rem;"></i>' : ''}${m.title}</span>
                 <span class="search-item-type">${m.type}</span>
             `;
-            div.addEventListener('click', () => {
-                searchResults.style.display = 'none';
-                searchInput.value = m.title;
-
-                if (m.zoneKey) {
-                    // Abrir painel de camadas e filtrar zona
-                    if (sidebar) sidebar.classList.remove('collapsed');
-                    const tabCamadasBtn = document.getElementById('tab-btn-camadas');
-                    if (tabCamadasBtn) tabCamadasBtn.click();
-                    const select = document.getElementById('zone-filter-select');
-                    select.value = m.zoneKey;
-                    select.dispatchEvent(new Event('change'));
-                } else if (m.layer) {
-                    if (m.layerId && layersMap[m.layerId] && !map.hasLayer(layersMap[m.layerId])) {
-                        layersMap[m.layerId].addTo(map);
-                        const cb = document.getElementById('layer-' + m.layerId);
-                        if (cb) {
-                            cb.checked = true;
-                            cb.dispatchEvent(new Event('change'));
-                        }
-                    }
-                    const bounds = m.layer.getBounds();
-                    map.fitBounds(bounds, { padding: [40, 40], maxZoom: 17 });
-                    m.layer.fire('click');
-                }
-            });
+            div.addEventListener('click', () => selectMatch(m));
             searchResults.appendChild(div);
         });
         searchResults.style.display = 'block';
+    };
+
+    searchInput.addEventListener('input', runQuickSearch);
+    searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (!currentMatches.length) runQuickSearch();
+            if (currentMatches.length) selectMatch(currentMatches[0]);
+        } else if (e.key === 'Escape') {
+            searchResults.style.display = 'none';
+        }
     });
+    if (searchBtn) {
+        searchBtn.addEventListener('click', () => {
+            if (!currentMatches.length) runQuickSearch();
+            if (currentMatches.length) selectMatch(currentMatches[0]);
+            else searchInput.focus();
+        });
+    }
 
     document.addEventListener('click', (e) => {
-        if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
+        if (!searchInput.contains(e.target) && !searchResults.contains(e.target) && (!searchBtn || !searchBtn.contains(e.target))) {
             searchResults.style.display = 'none';
         }
     });
