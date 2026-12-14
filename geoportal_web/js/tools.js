@@ -5197,6 +5197,16 @@ const GeoTools = (() => {
             wrapper.appendChild(group);
         });
 
+        // Aglutina o grupo Loteamentos/Planta (Em Revisão) logo após Zoneamento R02 e Malha Viária Revisada
+        const plantasCard = $('group-plantas-card');
+        if (plantasCard) {
+            const viarioEl = wrapper.querySelector('[data-group-container="group-restrito-viario"]');
+            const reurbEl = wrapper.querySelector('.restricted-reurb-group');
+            if (viarioEl && viarioEl.nextSibling) wrapper.insertBefore(plantasCard, viarioEl.nextSibling);
+            else if (reurbEl) wrapper.insertBefore(plantasCard, reurbEl);
+            else wrapper.appendChild(plantasCard);
+        }
+
         if (unlockedContainer) {
             unlockedContainer.appendChild(wrapper);
         } else {
@@ -5653,6 +5663,18 @@ const GeoTools = (() => {
         state.restrictedDefsById.clear();
         state.restrictedFilePromises.clear();
         state.restrictedLayerPromises.clear();
+        // Preserva o card de Loteamentos/Planta no host oculto antes de limpar o wrapper (desligando camadas ao sair)
+        const plantasCard = $('group-plantas-card');
+        const plantasHost = $('staff-plantas-host');
+        if (plantasCard && plantasHost) {
+            if (!keepSeq) {
+                plantasCard.querySelectorAll('input[type="checkbox"]:checked').forEach(cb => {
+                    cb.checked = false;
+                    cb.dispatchEvent(new Event('change'));
+                });
+            }
+            plantasHost.appendChild(plantasCard);
+        }
         if (state.restrictedGroupEl) { state.restrictedGroupEl.remove(); state.restrictedGroupEl = null; }
         const unlockedContainer = $('staff-internal-groups');
         if (unlockedContainer) unlockedContainer.innerHTML = '';

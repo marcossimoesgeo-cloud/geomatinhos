@@ -435,6 +435,7 @@ function setupUIEvents() {
             const keepOpen = content && (
                 contentId === 'group-restrito-zoneamento' ||
                 contentId === 'group-restrito-viario' ||
+                contentId === 'group-plantas' ||
                 contentId.startsWith('subgroup-') ||
                 !!content.querySelector('input[type="checkbox"]:checked')
             );
@@ -715,6 +716,7 @@ function setupUIEvents() {
     function setAllLayers(state) {
         const checkboxes = document.querySelectorAll('.group-content input[type="checkbox"]');
         checkboxes.forEach(cb => {
+            if (state && cb.closest('#staff-plantas-host')) return;
             if (cb.checked !== state) {
                 cb.checked = state;
                 cb.dispatchEvent(new Event('change'));
@@ -2339,42 +2341,44 @@ function setupSearch() {
             }
         });
 
-        // 6. Buscar em plantas de loteamento (limite próprio para nunca sufocar ruas/bairros)
-        const cfgLayers = (typeof configData !== 'undefined' && configData && Array.isArray(configData.layers))
-            ? configData.layers
-            : ((window.GEO_CONFIG && Array.isArray(window.GEO_CONFIG.layers)) ? window.GEO_CONFIG.layers : null);
-        const plantaIds = cfgLayers
-            ? cfgLayers.filter(l => l.type === 'planta').map(l => l.id)
-            : ['planta_02_carlos_ilhe_i', 'planta_03_carlos_ilhe_ii', 'planta_06_balneario_matinhos', 'planta_12_bela_vista', 'planta_14_felipe_mendes'];
-        let plantaCount = 0;
-        const looksLikeLotQuery = /\d|\blote\b|\bquadra\b|\binscr|\bcad/.test(qNorm);
-        plantaIds.forEach(pid => {
-            if (plantaCount >= 8 || !layersMap[pid]) return;
-            const layerCfg = cfgLayers ? cfgLayers.find(l => l.id === pid) : null;
-            layersMap[pid].eachLayer(layer => {
-                if (plantaCount >= 8) return;
-                const props = (layer.feature && layer.feature.properties) || {};
-                const cod = String(props.cod_lote || '').trim();
-                const quadra = String(props.Quadra || '').trim();
-                const inscr = String(props['Inscrição'] || '').trim();
-                const cad = String(props.Cadastro || '').trim();
-                const logr = String(props['Logradouro - Nome'] || '').trim();
-                const lotDesc = String(props['Loteamento - Descrição'] || '').trim();
-                const hay = normText(`lote ${cod} quadra ${quadra} ${inscr} ${cad} ${logr} ${lotDesc} ${layerCfg ? layerCfg.title : ''}`);
-                if (matchesTokens(hay, tokenGroups)) {
-                    plantaCount++;
-                    const prefix = quadra && quadra !== '000' ? `Q.${quadra} Lote ${cod}` : `Lote ${cod}`;
-                    matches.push({
-                        title: `${prefix} — ${lotDesc || (layerCfg ? layerCfg.title : pid)}`,
-                        type: inscr ? `Inscr. ${inscr}${cad ? ' • Cad. ' + cad : ''}` : 'Planta de Loteamento',
-                        layer: layer,
-                        layerId: pid,
-                        bounds: layer.getBounds ? layer.getBounds() : null,
-                        score: scoreText(normText(prefix + ' ' + logr), qNorm, looksLikeLotQuery ? 26 : 5)
-                    });
-                }
+        // 6. Buscar em plantas de loteamento em revisão (somente quando autenticado como servidor técnico)
+        if (window.GeoAuth && GeoAuth.isStaff()) {
+            const cfgLayers = (typeof configData !== 'undefined' && configData && Array.isArray(configData.layers))
+                ? configData.layers
+                : ((window.GEO_CONFIG && Array.isArray(window.GEO_CONFIG.layers)) ? window.GEO_CONFIG.layers : null);
+            const plantaIds = cfgLayers
+                ? cfgLayers.filter(l => l.type === 'planta').map(l => l.id)
+                : ['planta_02_carlos_ilhe_i', 'planta_03_carlos_ilhe_ii', 'planta_06_balneario_matinhos', 'planta_12_bela_vista', 'planta_14_felipe_mendes'];
+            let plantaCount = 0;
+            const looksLikeLotQuery = /\d|\blote\b|\bquadra\b|\binscr|\bcad/.test(qNorm);
+            plantaIds.forEach(pid => {
+                if (plantaCount >= 8 || !layersMap[pid]) return;
+                const layerCfg = cfgLayers ? cfgLayers.find(l => l.id === pid) : null;
+                layersMap[pid].eachLayer(layer => {
+                    if (plantaCount >= 8) return;
+                    const props = (layer.feature && layer.feature.properties) || {};
+                    const cod = String(props.cod_lote || '').trim();
+                    const quadra = String(props.Quadra || '').trim();
+                    const inscr = String(props['Inscrição'] || '').trim();
+                    const cad = String(props.Cadastro || '').trim();
+                    const logr = String(props['Logradouro - Nome'] || '').trim();
+                    const lotDesc = String(props['Loteamento - Descrição'] || '').trim();
+                    const hay = normText(`lote ${cod} quadra ${quadra} ${inscr} ${cad} ${logr} ${lotDesc} ${layerCfg ? layerCfg.title : ''}`);
+                    if (matchesTokens(hay, tokenGroups)) {
+                        plantaCount++;
+                        const prefix = quadra && quadra !== '000' ? `Q.${quadra} Lote ${cod}` : `Lote ${cod}`;
+                        matches.push({
+                            title: `${prefix} — ${lotDesc || (layerCfg ? layerCfg.title : pid)}`,
+                            type: inscr ? `Inscr. ${inscr}${cad ? ' • Cad. ' + cad : ''}` : 'Planta de Loteamento (Revisão)',
+                            layer: layer,
+                            layerId: pid,
+                            bounds: layer.getBounds ? layer.getBounds() : null,
+                            score: scoreText(normText(prefix + ' ' + logr), qNorm, looksLikeLotQuery ? 26 : 5)
+                        });
+                    }
+                });
             });
-        });
+        }
 
         matches.sort((a, b) => (b.score || 0) - (a.score || 0) || a.title.localeCompare(b.title));
         currentMatches = matches.slice(0, 14);
