@@ -1560,6 +1560,50 @@ async function loadGeoJsonLayer(layerDef) {
                     setupFeatureInteractions(feature, layer, layerDef);
                 }
             });
+        } else if (layerId === 'edificacoes_lotes') {
+            // Converte polilinhas fechadas de lotes em polígonos de Canvas com preenchimento quase transparente para permitir clique em qualquer ponto do lote
+            const closePolyCoords = (coords) => {
+                if (!Array.isArray(coords) || coords.length < 3) return null;
+                const ring = coords.map(pt => [pt[0], pt[1]]);
+                const f = ring[0], l = ring[ring.length - 1];
+                if (Math.hypot(f[0] - l[0], f[1] - l[1]) > 1e-7) ring.push([f[0], f[1]]);
+                return ring.length >= 4 ? ring : null;
+            };
+            const convertedFeats = [];
+            (geojsonData.features || []).forEach(feat => {
+                if (!feat || !feat.geometry) return;
+                const g = feat.geometry;
+                let polyGeom = g;
+                if (g.type === 'LineString') {
+                    const ring = closePolyCoords(g.coordinates);
+                    if (!ring) return;
+                    polyGeom = { type: 'Polygon', coordinates: [ring] };
+                } else if (g.type === 'MultiLineString') {
+                    const polys = [];
+                    (g.coordinates || []).forEach(part => {
+                        const ring = closePolyCoords(part);
+                        if (ring) polys.push([ring]);
+                    });
+                    if (!polys.length) return;
+                    polyGeom = { type: 'MultiPolygon', coordinates: polys };
+                }
+                convertedFeats.push({ type: 'Feature', properties: feat.properties || {}, geometry: polyGeom });
+            });
+            geojsonLayer = L.geoJSON({ type: 'FeatureCollection', features: convertedFeats }, {
+                renderer: L.canvas({ padding: 0.5 }),
+                style: {
+                    color: layerDef.color || '#ffcc00',
+                    weight: layerDef.weight || 1.3,
+                    dashArray: null,
+                    fill: true,
+                    fillColor: layerDef.color || '#ffcc00',
+                    fillOpacity: 0.01
+                },
+                onEachFeature: (feature, layer) => {
+                    layer.layerDef = layerDef;
+                    setupFeatureInteractions(feature, layer, layerDef);
+                }
+            });
         } else if (layerDef.type === 'line') {
             // Renderização ultrarrápida via Canvas (GPU) para evitar travamentos
             geojsonLayer = L.geoJSON(geojsonData, {
@@ -1766,7 +1810,16 @@ function resetLayerStyle(l) {
     const def = l.layerDef;
     if (!def) return;
 
-    if (def.type === 'line') {
+    if (def.id === 'edificacoes_lotes') {
+        l.setStyle({
+            color: def.color || '#ffcc00',
+            weight: def.weight || 1.3,
+            dashArray: null,
+            fill: true,
+            fillColor: def.color || '#ffcc00',
+            fillOpacity: 0.01
+        });
+    } else if (def.type === 'line') {
         l.setStyle(getLineFeatureStyle(l.feature, def));
     } else if (def.type !== 'line' && Array.isArray(def.categories) && def.categories.length && typeof window.getRestrictedPolygonStyle === 'function') {
         // Camadas restritas poligonais categorizadas (ex.: Zoneamento Revisão R02) — restaura a cor da zona
@@ -1825,7 +1878,7 @@ function resetLayerStyle(l) {
  * Configura eventos de clique e hover nas feições
  */
 function setupFeatureInteractions(feature, layer, layerDef) {
-    const isLine = layerDef.type === 'line';
+    const isLine = layerDef.type === 'line' && layerDef.id !== 'edificacoes_lotes';
     const baseWeight = isLine
         ? (getLineFeatureStyle(feature, layerDef).weight || layerDef.weight || 3.5)
         : (layerDef.weight || 1);
@@ -1944,6 +1997,11 @@ function displayFeatureDetails(feature, layerDef, latlng) {
         if (props['Bairro - Nome']) descParts.push(`Bairro: <b>${props['Bairro - Nome']}</b>`);
         if (props.Quadra) descParts.push(`Quadra: <b>${props.Quadra}</b>`);
         zoneDesc = descParts.join(' &bull; ');
+    } else if (layerDef.id === 'edificacoes_lotes') {
+        title = 'Lote (Conferência)';
+        badgeText = 'Conferência de Lotes';
+        badgeBg = '#b45309';
+        zoneDesc = 'Lote de conferência cadastral com análise automática de zoneamento e restrições ambientais.';
     } else if (layerDef.id === 'loteamento_por_bairro') {
         title = props.Loteamento || 'Loteamento';
         badgeText = 'Loteamento';
@@ -1954,7 +2012,7 @@ function displayFeatureDetails(feature, layerDef, latlng) {
     }
 
     // Camadas de linhas (Sistema Viário): título pelo logradouro e extensão no lugar da área
-    const isLine = layerDef.type === 'line';
+    const isLine = layerDef.type === 'line' && layerDef.id !== 'edificacoes_lotes';
     let lineLenFormatted = '';
     if (isLine) {
         title = props.Logradouro || props.Nome || layerDef.title;

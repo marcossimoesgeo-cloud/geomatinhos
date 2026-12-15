@@ -5711,7 +5711,34 @@ const GeoTools = (() => {
     /* ---------- DETALHES: ANÁLISE DE INCIDÊNCIA NO LOTE (MÚLTIPLOS ZONEAMENTOS / APP) + SOBREPOSIÇÕES + FICHA ---------- */
     function isLotFeature(layerDef) {
         if (!layerDef) return false;
-        return layerDef.type === 'planta' || layerDef.id === 'restrito_zon_rev_r02_lotes';
+        return layerDef.type === 'planta' || layerDef.id === 'restrito_zon_rev_r02_lotes' || layerDef.id === 'edificacoes_lotes';
+    }
+
+    function asLotPolygonGeom(geom) {
+        if (!geom || !geom.coordinates) return null;
+        if (geom.type === 'Polygon' || geom.type === 'MultiPolygon') return geom;
+        const closeRing = (pts) => {
+            if (!Array.isArray(pts) || pts.length < 3) return null;
+            const ring = pts.map(pt => [pt[0], pt[1]]);
+            const first = ring[0], last = ring[ring.length - 1];
+            if (Math.hypot(first[0] - last[0], first[1] - last[1]) > 1e-7) {
+                ring.push([first[0], first[1]]);
+            }
+            return ring.length >= 4 ? ring : null;
+        };
+        if (geom.type === 'LineString') {
+            const ring = closeRing(geom.coordinates);
+            return ring ? { type: 'Polygon', coordinates: [ring] } : null;
+        }
+        if (geom.type === 'MultiLineString') {
+            const polys = [];
+            geom.coordinates.forEach(part => {
+                const ring = closeRing(part);
+                if (ring) polys.push([ring]);
+            });
+            return polys.length ? { type: 'MultiPolygon', coordinates: polys } : null;
+        }
+        return null;
     }
 
     function geomBBox(g) {
@@ -5874,13 +5901,13 @@ const GeoTools = (() => {
 
     function analyzeLotIncidence(feature) {
         if (!feature || !feature.geometry) return null;
-        const gType = feature.geometry.type;
-        if (gType !== 'Polygon' && gType !== 'MultiPolygon') return null;
-        const lotBBox = geomBBox(feature.geometry);
+        const polyGeom = asLotPolygonGeom(feature.geometry);
+        if (!polyGeom) return null;
+        const lotBBox = geomBBox(polyGeom);
         if (!lotBBox) return null;
-        const lotAreaM2 = calculateApproxArea(feature.geometry);
-        const interiorPts = sampleLotInterior(feature.geometry, lotBBox);
-        const boundaryPts = lotBoundarySamples(feature.geometry);
+        const lotAreaM2 = calculateApproxArea(polyGeom);
+        const interiorPts = sampleLotInterior(polyGeom, lotBBox);
+        const boundaryPts = lotBoundarySamples(polyGeom);
         const staff = !!(window.GeoAuth && GeoAuth.isStaff());
 
         const zonesVig = measureLayerOverlapOnLot(['zoneamento_corrigido'], interiorPts, boundaryPts, lotBBox, lotAreaM2, 'Zoneamento Vigente');
@@ -6139,8 +6166,9 @@ const GeoTools = (() => {
     function openFicha(feature, layerDef, latlng, overlays, lotInc) {
         const props = feature.properties || {};
         const staff = GeoAuth.isStaff();
-        const area = calculateApproxArea(feature.geometry);
-        const per = calcPerimeter(feature.geometry);
+        const geomForArea = isLotFeature(layerDef) ? (asLotPolygonGeom(feature.geometry) || feature.geometry) : feature.geometry;
+        const area = calculateApproxArea(geomForArea);
+        const per = calcPerimeter(geomForArea);
         const u = latlng ? toUTM22S(latlng.lat, latlng.lng) : null;
         const attrs = Object.entries(props).filter(([k, v]) => (staff || !SKIP_PROPS.has(k)) && v !== null && v !== '')
             .map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(String(v).replace(/\s+/g, ' ').trim())}</td></tr>`).join('');
