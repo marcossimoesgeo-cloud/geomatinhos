@@ -542,6 +542,20 @@
       "visible_default": false
     },
     {
+      "id": "planta_71_vila_sao_pedro",
+      "file": "71_planta_vila_sao_pedro.geojson",
+      "title": "71_Planta_Vila_Sao_Pedro",
+      "group": "plantas",
+      "type": "planta",
+      "color": "#232323",
+      "weight": 1.1,
+      "fill": true,
+      "fillColor": "#abdda4",
+      "fillOpacity": 0.65,
+      "name_field": "cod_lote",
+      "visible_default": false
+    },
+    {
       "id": "edificacoes_lotes",
       "file": "edificacoes_lotes.geojson",
       "title": "Edificações (Conferência de Lotes)",
