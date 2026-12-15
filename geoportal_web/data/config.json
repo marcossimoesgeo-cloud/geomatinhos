@@ -542,6 +542,20 @@
       "visible_default": false
     },
     {
+      "id": "planta_26_vila_lica",
+      "file": "26_planta_vila_lica.geojson",
+      "title": "26_Planta_Vila_Lica",
+      "group": "plantas",
+      "type": "planta",
+      "color": "#232323",
+      "weight": 1.1,
+      "fill": true,
+      "fillColor": "#fc8d62",
+      "fillOpacity": 0.65,
+      "name_field": "cod_lote",
+      "visible_default": false
+    },
+    {
       "id": "planta_71_vila_sao_pedro",
       "file": "71_planta_vila_sao_pedro.geojson",
       "title": "71_Planta_Vila_Sao_Pedro",
