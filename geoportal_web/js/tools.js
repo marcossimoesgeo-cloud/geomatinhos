@@ -27,6 +27,8 @@ const GeoTools = (() => {
         drawPts: [],
         drawRedoPts: [],
         drawVerts: null,
+        drawLiveDims: null,
+        drawnDimsGroup: null,
         drawPreview: null,
         drawColor: '#e63946',
         snapOn: true,
@@ -1707,9 +1709,148 @@ const GeoTools = (() => {
         if (!state.drawVerts) {
             state.drawVerts = new L.LayerGroup().addTo(map);
         }
+        if (!state.drawLiveDims) {
+            state.drawLiveDims = new L.LayerGroup().addTo(map);
+        }
+        if (!state.drawnDimsGroup) {
+            state.drawnDimsGroup = new L.LayerGroup().addTo(map);
+            map.on('zoomend', () => {
+                if (state.drawnList && state.drawnList.some(l => l instanceof L.Polygon)) {
+                    refreshDrawnDecorations();
+                }
+            });
+        }
         if (!state.vertexGroup) {
             state.vertexGroup = new L.LayerGroup().addTo(map);
         }
+    }
+
+    function computePolygonMetrics(pts) {
+        const clean = [];
+        (pts || []).forEach(p => {
+            if (!p) return;
+            const ll = L.latLng(p.lat, p.lng);
+            clean.push(ll);
+        });
+        if (clean.length >= 2) {
+            const f = clean[0], l = clean[clean.length - 1];
+            if (Math.hypot(f.lat - l.lat, f.lng - l.lng) < 1e-8) clean.pop();
+        }
+        const nVerts = clean.length;
+        const coords = clean.map((ll, i) => {
+            const u = toUTM22S(ll.lat, ll.lng);
+            return { v: i + 1, e: parseFloat(u.x), n: parseFloat(u.y), lat: ll.lat, lng: ll.lng, ll };
+        });
+        const sides = [];
+        let perimeter = 0;
+        let areaShoelace = 0;
+        for (let i = 0; i < nVerts; i++) {
+            const next = (i + 1) % nVerts;
+            const d = coords[i].ll.distanceTo(coords[next].ll);
+            perimeter += d;
+            sides.push({
+                from: coords[i].v,
+                to: coords[next].v,
+                d,
+                midLat: (coords[i].lat + coords[next].lat) / 2,
+                midLng: (coords[i].lng + coords[next].lng) / 2
+            });
+            areaShoelace += (coords[i].e * coords[next].n) - (coords[next].e * coords[i].n);
+        }
+        const area = Math.abs(areaShoelace) / 2.0;
+        const centroid = nVerts
+            ? L.latLng(
+                coords.reduce((s, c) => s + c.lat, 0) / nVerts,
+                coords.reduce((s, c) => s + c.lng, 0) / nVerts
+            )
+            : L.latLng(0, 0);
+        return { coords, pts: clean, sides, perimeter, area, centroid };
+    }
+
+    function outwardEdgeOffset(a, b, refPt, distPx) {
+        if (!window.map) return { ox: 0, oy: 0, segPx: 0 };
+        const pa = map.latLngToContainerPoint(a);
+        const pb = map.latLngToContainerPoint(b);
+        const pr = refPt ? map.latLngToContainerPoint(refPt) : null;
+        const edx = pb.x - pa.x, edy = pb.y - pa.y;
+        const len = Math.hypot(edx, edy);
+        if (len < 1) return { ox: 0, oy: 0, segPx: 0 };
+        let nx = -edy / len, ny = edx / len;
+        if (pr) {
+            const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
+            if (nx * (mx - pr.x) + ny * (my - pr.y) < 0) { nx = -nx; ny = -ny; }
+        }
+        return { ox: Math.round(nx * distPx), oy: Math.round(ny * distPx), segPx: len };
+    }
+
+    function refreshDrawnDecorations() {
+        if (!state.drawnDimsGroup || !window.map) return;
+        state.drawnDimsGroup.clearLayers();
+        (state.drawnList || []).forEach(l => {
+            if (!(l instanceof L.Polygon) || !l.getLatLngs) return;
+            const ring = l.getLatLngs()[0] || [];
+            if (ring.length < 3) return;
+            const m = computePolygonMetrics(ring);
+            l._lotMeta = m;
+            const col = l._color || '#e63946';
+
+            const occupied = [];
+            const overlaps = b => occupied.some(o => !(b.x2 < o.x1 || b.x1 > o.x2 || b.y2 < o.y1 || b.y1 > o.y2));
+            const sPts = m.pts.map(ll => map.latLngToContainerPoint(ll));
+            sPts.forEach(p => occupied.push({ x1: p.x - 14, y1: p.y - 14, x2: p.x + 14, y2: p.y + 14 }));
+
+            m.sides.forEach((s, idx) => {
+                const a = m.pts[idx], b = m.pts[(idx + 1) % m.pts.length];
+                const pa = sPts[idx], pb = sPts[(idx + 1) % sPts.length];
+                const segPx = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+                const offDist = segPx < 85 ? 21 : 16;
+                const { ox, oy } = outwardEdgeOffset(a, b, m.centroid, offDist);
+                const mx = (pa.x + pb.x) / 2 + ox;
+                const my = (pa.y + pb.y) / 2 + oy;
+                const txt = fmtDist(s.d);
+                const hw = Math.max(24, txt.length * 3.8 + 8);
+                occupied.push({ x1: mx - hw, y1: my - 11, x2: mx + hw, y2: my + 11 });
+
+                const dimIcon = L.divIcon({
+                    className: 'draw-dim-wrap',
+                    html: `<span class="draw-dim-label" style="border-color:${col};color:${col};transform:translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px));">${txt}</span>`,
+                    iconSize: [0, 0]
+                });
+                L.marker([s.midLat, s.midLng], { icon: dimIcon, interactive: false, zIndexOffset: 2000 }).addTo(state.drawnDimsGroup);
+            });
+
+            const cp = map.latLngToContainerPoint(m.centroid);
+            const minX = Math.min(...sPts.map(p => p.x)), maxX = Math.max(...sPts.map(p => p.x));
+            const minY = Math.min(...sPts.map(p => p.y)), maxY = Math.max(...sPts.map(p => p.y));
+            const sumTitle = esc(l._note || l._typeLabel || 'Polígono');
+            const sumMetrics = `${fmtArea(m.area)} · Perím. ${fmtDist(m.perimeter)}`;
+            const pillW = Math.max(sumTitle.length * 6.5, sumMetrics.length * 6.0, 120) + 20;
+            const pillH = 34;
+
+            const candidates = [];
+            if ((maxX - minX) >= pillW + 12 && (maxY - minY) >= 48) {
+                candidates.push([0, 0]);
+            }
+            candidates.push(
+                [0, Math.round((maxY - cp.y) + 48)],
+                [0, Math.round((minY - cp.y) - 48)],
+                [Math.round((maxX - cp.x) + pillW / 2 + 28), 0],
+                [Math.round((minX - cp.x) - pillW / 2 - 28), 0]
+            );
+            let sx = candidates[0][0], sy = candidates[0][1];
+            for (const [cxOff, cyOff] of candidates) {
+                const bx = cp.x + cxOff, by = cp.y + cyOff;
+                const box = { x1: bx - pillW / 2, y1: by - pillH / 2, x2: bx + pillW / 2, y2: by + pillH / 2 };
+                if (!overlaps(box)) { sx = cxOff; sy = cyOff; break; }
+            }
+
+            const summaryIcon = L.divIcon({
+                className: 'draw-poly-summary-wrap',
+                html: `<div class="draw-poly-summary-pill" style="border-color:${col};transform:translate(calc(-50% + ${sx}px), calc(-50% + ${sy}px));"><span class="dps-title">${sumTitle}</span><span class="dps-metrics">${sumMetrics}</span></div>`,
+                iconSize: [0, 0]
+            });
+            L.marker(m.centroid, { icon: summaryIcon, interactive: false, zIndexOffset: 2150 }).addTo(state.drawnDimsGroup);
+        });
     }
 
     /* ---------- VÉRTICES E COORDENADAS DOS DESENHOS ---------- */
@@ -1742,11 +1883,25 @@ const GeoTools = (() => {
         if (!state.showVerts) return;
         state.drawnList.forEach(l => {
             if (l instanceof L.Marker && l._isText) return;
+            const isPoly = (l instanceof L.Polygon);
+            const col = l._color || '#e63946';
             getVertices(l).forEach((ll, i) => {
                 const u = toUTM22S(ll.lat, ll.lng);
                 const dd = `${ll.lat.toFixed(6)}, ${ll.lng.toFixed(6)}`;
-                const m = L.circleMarker(ll, { radius: 6, color: '#111827', weight: 2, fillColor: '#fde047', fillOpacity: 1, bubblingMouseEvents: false });
-                m.bindTooltip(`<b>${esc(l._note || l._typeLabel)} · V${i + 1}</b><br>Lat/Lon: ${dd}<br>UTM 22S: E ${u.x} N ${u.y}<br><small>Clique para copiar</small>`, { direction: 'top', offset: [0, -6] });
+                let m;
+                if (isPoly) {
+                    const pinIcon = L.divIcon({
+                        className: 'draw-vpin-wrap is-interactive',
+                        html: `<div class="draw-vpin" style="background:${col};">V${i + 1}</div>`,
+                        iconSize: [22, 22],
+                        iconAnchor: [11, 11]
+                    });
+                    m = L.marker(ll, { icon: pinIcon, zIndexOffset: 2400 });
+                    m._isDrawnPolyVertex = true;
+                } else {
+                    m = L.circleMarker(ll, { radius: 6, color: '#111827', weight: 2, fillColor: '#fde047', fillOpacity: 1, bubblingMouseEvents: false });
+                }
+                m.bindTooltip(`<b>${esc(l._note || l._typeLabel)} · V${i + 1}</b><br>Lat/Lon: ${dd}<br>UTM 22S: E ${u.x} N ${u.y}<br><small>Clique para copiar</small>`, { direction: 'top', offset: [0, -10] });
                 m.on('click', () => copyText(dd));
                 state.vertexGroup.addLayer(m);
             });
@@ -2183,11 +2338,12 @@ const GeoTools = (() => {
             const ll = l.getLatLng(); const u = toUTM22S(ll.lat, ll.lng);
             rows.push(`Lat/Lon: ${ll.lat.toFixed(6)}, ${ll.lng.toFixed(6)}`, `UTM 22S: E ${u.x} N ${u.y}`);
         } else if (l instanceof L.Polygon) {
-            const ring = l.getLatLngs()[0];
-            const area = calculateApproxArea({ type: 'Polygon', coordinates: [ring.map(p => [p.lng, p.lat]).concat([[ring[0].lng, ring[0].lat]])] });
-            let per = 0;
-            for (let i = 0; i < ring.length; i++) per += ring[i].distanceTo(ring[(i + 1) % ring.length]);
-            rows.push(`Área: ${fmtArea(area)}`, `Perímetro: ${fmtDist(per)}`);
+            const m = l._lotMeta || computePolygonMetrics(l.getLatLngs()[0]);
+            rows.push(`<b>Área total:</b> ${fmtArea(m.area)}`, `<b>Perímetro total:</b> ${fmtDist(m.perimeter)}`);
+            if (m.sides && m.sides.length) {
+                rows.push('<div style="margin-top:4px;border-top:1px solid #e2e8f0;padding-top:4px;"><b>Medidas lineares:</b><br>' +
+                    m.sides.map(s => `V${s.from} → V${s.to}: <b>${fmtDist(s.d)}</b>`).join('<br>') + '</div>');
+            }
         } else if (l instanceof L.Polyline) {
             const pts = l.getLatLngs(); let d = 0;
             for (let i = 0; i < pts.length - 1; i++) d += pts[i].distanceTo(pts[i + 1]);
@@ -2203,11 +2359,8 @@ const GeoTools = (() => {
             return l._isText ? 'Rótulo de texto' : `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`;
         }
         if (l instanceof L.Polygon) {
-            const ring = l.getLatLngs()[0];
-            const area = calculateApproxArea({ type: 'Polygon', coordinates: [ring.map(p => [p.lng, p.lat]).concat([[ring[0].lng, ring[0].lat]])] });
-            let per = 0;
-            for (let i = 0; i < ring.length; i++) per += ring[i].distanceTo(ring[(i + 1) % ring.length]);
-            return `${fmtArea(area)} · Perím. ${fmtDist(per)}`;
+            const m = l._lotMeta || computePolygonMetrics(l.getLatLngs()[0]);
+            return `${fmtArea(m.area)} · Perím. ${fmtDist(m.perimeter)}`;
         }
         if (l instanceof L.Polyline) {
             const pts = l.getLatLngs(); let d = 0;
@@ -2431,6 +2584,7 @@ const GeoTools = (() => {
         showSnapMarker(null);
         if (state.drawPreview) { state.drawPreview.remove(); state.drawPreview = null; }
         if (state.drawVerts) state.drawVerts.clearLayers();
+        if (state.drawLiveDims) state.drawLiveDims.clearLayers();
         state.drawMode = null;
         state.drawPts = [];
         state.drawRedoPts = [];
@@ -2463,19 +2617,30 @@ const GeoTools = (() => {
         if (!state.drawVerts) return;
         state.drawVerts.clearLayers();
         state.drawPts.forEach((pt, idx) => {
-            L.circleMarker(pt, {
-                radius: idx === 0 ? 6 : 4.5,
-                color: '#ffffff',
-                fillColor: state.drawColor,
-                fillOpacity: 1,
-                weight: 2,
-                interactive: false
-            }).addTo(state.drawVerts);
+            if (state.drawMode === 'polygon') {
+                const pinIcon = L.divIcon({
+                    className: 'draw-vpin-wrap',
+                    html: `<div class="draw-vpin${idx === 0 ? ' is-start' : ''}" style="background:${state.drawColor};">V${idx + 1}</div>`,
+                    iconSize: [24, 24],
+                    iconAnchor: [12, 12]
+                });
+                L.marker(pt, { icon: pinIcon, interactive: false, zIndexOffset: 2500 }).addTo(state.drawVerts);
+            } else {
+                L.circleMarker(pt, {
+                    radius: idx === 0 ? 6 : 4.5,
+                    color: '#ffffff',
+                    fillColor: state.drawColor,
+                    fillOpacity: 1,
+                    weight: 2,
+                    interactive: false
+                }).addTo(state.drawVerts);
+            }
         });
     }
 
     function updateLivePreview(cursorLatLng) {
         if (state.drawPreview) { state.drawPreview.remove(); state.drawPreview = null; }
+        if (state.drawLiveDims) state.drawLiveDims.clearLayers();
         const pts = cursorLatLng ? state.drawPts.concat([cursorLatLng]) : state.drawPts.slice();
         const metric = $('draw-live-metric');
         const col = state.drawColor;
@@ -2486,14 +2651,74 @@ const GeoTools = (() => {
             for (let i = 0; i < pts.length - 1; i++) d += pts[i].distanceTo(pts[i + 1]);
             if (metric) metric.textContent = `Pontos: ${state.drawPts.length} · Comprimento: ${fmtDist(d)}`;
         } else if (state.drawMode === 'polygon' && pts.length >= 2) {
-            state.drawPreview = L.polygon(pts, { color: col, weight: 2.5, fillColor: col, fillOpacity: 0.22, dashArray: '6, 4', interactive: false }).addTo(map);
-            if (pts.length >= 3) {
-                const area = calculateApproxArea({ type: 'Polygon', coordinates: [pts.map(p => [p.lng, p.lat]).concat([[pts[0].lng, pts[0].lat]])] });
-                let per = 0;
-                for (let i = 0; i < pts.length; i++) per += pts[i].distanceTo(pts[(i + 1) % pts.length]);
-                if (metric) metric.textContent = `Vértices: ${state.drawPts.length} · Área: ${fmtArea(area)} · Perímetro: ${fmtDist(per)}`;
-            } else if (metric) {
-                metric.textContent = `Vértices: ${state.drawPts.length} (adicione ao menos 3 pontos)`;
+            state.drawPreview = state.drawPts.length === 1 && cursorLatLng
+                ? L.polyline([state.drawPts[0], cursorLatLng], { color: col, weight: 2.5, dashArray: '6, 4', interactive: false }).addTo(map)
+                : L.polygon(pts, { color: col, weight: 2.5, fillColor: col, fillOpacity: 0.22, dashArray: '6, 4', interactive: false }).addTo(map);
+
+            const refCenter = pts.length >= 3
+                ? L.latLng(pts.reduce((s, p) => s + p.lat, 0) / pts.length, pts.reduce((s, p) => s + p.lng, 0) / pts.length)
+                : null;
+
+            // 1. Fixa no mapa a medida linear de cada aresta já definida entre vértices clicados (reinicia a cada novo vértice)
+            let fixedSum = 0;
+            for (let i = 0; i < state.drawPts.length - 1; i++) {
+                const a = state.drawPts[i], b = state.drawPts[i + 1];
+                const d = a.distanceTo(b);
+                fixedSum += d;
+                if (state.drawLiveDims && d >= 0.05) {
+                    const { ox, oy } = outwardEdgeOffset(a, b, refCenter, 19);
+                    const dimIcon = L.divIcon({
+                        className: 'draw-dim-wrap',
+                        html: `<span class="draw-dim-label" style="border-color:${col};color:${col};transform:translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px));">${fmtDist(d)}</span>`,
+                        iconSize: [0, 0]
+                    });
+                    L.marker([(a.lat + b.lat) / 2, (a.lng + b.lng) / 2], { icon: dimIcon, interactive: false, zIndexOffset: 2400 }).addTo(state.drawLiveDims);
+                }
+            }
+
+            // 2. Medida linear em tempo real do lado ativo (último vértice inserido -> posição atual do cursor)
+            let liveDist = 0;
+            if (cursorLatLng && state.drawPts.length >= 1) {
+                const lastPt = state.drawPts[state.drawPts.length - 1];
+                liveDist = lastPt.distanceTo(cursorLatLng);
+                if (state.drawLiveDims && liveDist >= 0.05) {
+                    const { ox, oy } = outwardEdgeOffset(lastPt, cursorLatLng, refCenter, 22);
+                    const liveIcon = L.divIcon({
+                        className: 'draw-dim-wrap',
+                        html: `<span class="draw-dim-label is-live" style="border-color:${col};transform:translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px));">${fmtDist(liveDist)}</span>`,
+                        iconSize: [0, 0]
+                    });
+                    L.marker([(lastPt.lat + cursorLatLng.lat) / 2, (lastPt.lng + cursorLatLng.lng) / 2], { icon: liveIcon, interactive: false, zIndexOffset: 2600 }).addTo(state.drawLiveDims);
+                }
+
+                // Prévia do lado de fechamento (cursor -> V1) quando já há 2 ou mais vértices fixados
+                if (state.drawPts.length >= 2) {
+                    const p0 = state.drawPts[0];
+                    const closeDist = cursorLatLng.distanceTo(p0);
+                    if (state.drawLiveDims && closeDist >= 0.05) {
+                        const { ox, oy } = outwardEdgeOffset(cursorLatLng, p0, refCenter, 20);
+                        const closeIcon = L.divIcon({
+                            className: 'draw-dim-wrap',
+                            html: `<span class="draw-dim-label is-closing" style="transform:translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px));">${fmtDist(closeDist)}</span>`,
+                            iconSize: [0, 0]
+                        });
+                        L.marker([(cursorLatLng.lat + p0.lat) / 2, (cursorLatLng.lng + p0.lng) / 2], { icon: closeIcon, interactive: false, zIndexOffset: 2350 }).addTo(state.drawLiveDims);
+                    }
+                }
+            }
+
+            // 3. Painel de métrica em tempo real
+            if (metric) {
+                if (state.drawPts.length === 1 && cursorLatLng) {
+                    metric.textContent = `Lado V1→V2: ${fmtDist(liveDist)}`;
+                } else if (pts.length >= 3) {
+                    const m = computePolygonMetrics(pts);
+                    metric.textContent = cursorLatLng
+                        ? `Lado V${state.drawPts.length}→cursor: ${fmtDist(liveDist)} · Perím.: ${fmtDist(m.perimeter)} · Área: ${fmtArea(m.area)}`
+                        : `Vértices: ${state.drawPts.length} · Área: ${fmtArea(m.area)} · Perímetro: ${fmtDist(m.perimeter)}`;
+                } else {
+                    metric.textContent = `Vértices: ${state.drawPts.length} · Lado V1→V2: ${fmtDist(fixedSum)} (clique no 3º vértice)`;
+                }
             }
         } else if (state.drawMode === 'rect' && state.drawPts.length === 1 && cursorLatLng) {
             const bounds = L.latLngBounds(state.drawPts[0], cursorLatLng);
@@ -2518,7 +2743,11 @@ const GeoTools = (() => {
         layer._note = userNote || `${defaultTypeLabel} #${id}`;
         layer._color = state.drawColor;
 
-        if (userNote && !layer._isText) {
+        const isPoly = layer instanceof L.Polygon;
+        if (isPoly && layer.getLatLngs) {
+            layer._lotMeta = computePolygonMetrics(layer.getLatLngs()[0]);
+        }
+        if (userNote && !layer._isText && !isPoly) {
             layer.bindTooltip(esc(userNote), { permanent: true, direction: 'top', className: 'draw-note' });
         }
         layer.bindPopup(() => describeLayer(layer));
@@ -2669,6 +2898,7 @@ const GeoTools = (() => {
 
     function renderDrawnList() {
         refreshVertices();
+        refreshDrawnDecorations();
         const countEl = $('draw-count');
         const listEl = $('draw-items-list');
         if (countEl) countEl.textContent = String(state.drawnList.length);
@@ -2754,7 +2984,7 @@ const GeoTools = (() => {
             canvas.height = h * scale;
             const ctx = canvas.getContext('2d');
             ctx.scale(scale, scale);
-            renderMapAreaToCanvas(ctx, rect, w, h, bmpMap, !!state.showLotDims);
+            renderMapAreaToCanvas(ctx, rect, w, h, bmpMap, !!state.showLotDims || (state.drawnList || []).some(l => l instanceof L.Polygon));
             canvas.toBlob(b => {
                 if (!b) { toast('Falha ao codificar imagem PNG.', 'err'); return; }
                 const a = document.createElement('a');
@@ -2815,6 +3045,25 @@ const GeoTools = (() => {
                 sides: []
             });
         }
+        // Polígonos desenhados diretamente no mapa (Desenhar no Mapa -> Polígono / Retângulo)
+        (state.drawnList || []).forEach(l => {
+            if (!(l instanceof L.Polygon) || !l.getLatLngs) return;
+            const ring = l.getLatLngs()[0] || [];
+            if (ring.length < 3) return;
+            const m = l._lotMeta || computePolygonMetrics(ring);
+            l._lotMeta = m;
+            list.push({
+                type: 'lot',
+                name: l._note || l._typeLabel || 'Lote Desenhado',
+                color: l._color || '#e63946',
+                coords: m.coords || [],
+                pts: m.pts || [],
+                area: m.area || 0,
+                perimeter: m.perimeter || 0,
+                sides: m.sides || [],
+                centroid: m.centroid || null
+            });
+        });
         return list;
     }
 
@@ -3029,8 +3278,9 @@ const GeoTools = (() => {
             }
         });
 
-        // 2. Desenhos criados pelo usuário
+        // 2. Desenhos criados pelo usuário (polígonos já incluídos no item 1 acima)
         (state.drawnList || []).forEach(l => {
+            if (l instanceof L.Polygon) return;
             items.push({
                 color: l._color || '#e63946',
                 border: l._color || '#e63946',
@@ -3726,10 +3976,16 @@ const GeoTools = (() => {
             walkLeafletGroup(state.extractGroup, l => drawLeafletVectorLayerOnCanvas(ctx, l));
         }
         if (state.drawnItems && map.hasLayer(state.drawnItems)) {
-            walkLeafletGroup(state.drawnItems, l => drawLeafletVectorLayerOnCanvas(ctx, l));
+            walkLeafletGroup(state.drawnItems, l => {
+                if (l instanceof L.Polygon && l._lotMeta) return;
+                drawLeafletVectorLayerOnCanvas(ctx, l);
+            });
         }
         if (state.showVerts && state.vertexGroup && map.hasLayer(state.vertexGroup)) {
-            walkLeafletGroup(state.vertexGroup, l => drawLeafletVectorLayerOnCanvas(ctx, l));
+            walkLeafletGroup(state.vertexGroup, l => {
+                if (l._isDrawnPolyVertex) return;
+                drawLeafletVectorLayerOnCanvas(ctx, l);
+            });
         }
 
         // 6. Rótulos viários e numeração de lotes (rotacionados exatamente como na tela)

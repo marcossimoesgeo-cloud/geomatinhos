@@ -172,6 +172,94 @@ body.show-lot-dims .lot-dim-label {
     transform: translate(-50%, -50%);
 }
 
+/* Cotas ao vivo e definitivas, pinos V1..Vn e resumo dos polígonos desenhados (sempre visíveis) */
+.draw-dim-wrap,
+.draw-poly-summary-wrap,
+.draw-vpin-wrap {
+    background: none !important;
+    border: none !important;
+    pointer-events: none;
+}
+.draw-vpin-wrap.is-interactive { pointer-events: auto; }
+.draw-dim-label {
+    display: inline-block;
+    background: rgba(255, 255, 255, 0.95);
+    border: 1.5px solid #e63946;
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    color: #e63946;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.28);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+.draw-dim-label.is-live {
+    background: rgba(15, 23, 42, 0.94);
+    color: #fde047 !important;
+    font-size: 0.74rem;
+    padding: 2px 7px;
+    border-width: 1.8px;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+}
+.draw-dim-label.is-closing {
+    background: rgba(255, 255, 255, 0.86);
+    border-style: dashed;
+    color: #475569 !important;
+    font-size: 0.66rem;
+}
+.draw-poly-summary-pill {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    background: rgba(255, 255, 255, 0.95);
+    border: 1.8px solid #e63946;
+    border-radius: 6px;
+    padding: 3px 8px;
+    white-space: nowrap;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.28);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+.draw-poly-summary-pill .dps-title {
+    font-size: 0.71rem;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.15;
+}
+.draw-poly-summary-pill .dps-metrics {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #0d3b66;
+    line-height: 1.15;
+}
+.draw-vpin {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #e63946;
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 0.66rem;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    border: 2px solid #ffffff;
+    box-shadow: 0 2px 7px rgba(0, 0, 0, 0.42);
+    user-select: none;
+    cursor: pointer;
+    transition: transform 0.14s ease;
+}
+.draw-vpin:hover { transform: scale(1.18); }
+.draw-vpin.is-start {
+    width: 24px;
+    height: 24px;
+    box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.9), 0 3px 9px rgba(0, 0, 0, 0.45);
+}
+
 /* Card e Tabela de Verificação do Lote */
 .co-lot-card { background: #f0f9ff; border: 1.5px solid #0284c7; border-radius: 9px; padding: 10px; margin-top: 8px; }
 .co-lot-head { display: flex; align-items: center; gap: 6px; color: #0369a1; font-size: 0.82rem; font-weight: 700; margin-bottom: 6px; }
