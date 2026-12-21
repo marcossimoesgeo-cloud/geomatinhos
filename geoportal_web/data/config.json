@@ -542,6 +542,20 @@
       "visible_default": false
     },
     {
+      "id": "planta_21_vila_santa_rita_de_cassia",
+      "file": "21_planta_vila_santa_rita_de_cassia.geojson",
+      "title": "21_Planta_Vila_Santa_Rita_de_Cassia",
+      "group": "plantas",
+      "type": "planta",
+      "color": "#232323",
+      "weight": 1.1,
+      "fill": true,
+      "fillColor": "#fdae61",
+      "fillOpacity": 0.65,
+      "name_field": "cod_lote",
+      "visible_default": false
+    },
+    {
       "id": "planta_26_vila_lica",
       "file": "26_planta_vila_lica.geojson",
       "title": "26_Planta_Vila_Lica",
