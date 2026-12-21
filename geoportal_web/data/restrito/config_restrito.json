@@ -14,19 +14,19 @@
           "id": "01_Limites_e_Areas_Ambientais",
           "title": "Limites e Áreas Ambientais",
           "icon": "fa-tree",
-          "open_default": true
+          "open_default": false
         },
         {
           "id": "02_Base_Cartografica_Cadastral",
           "title": "Base Cartográfica Cadastral",
           "icon": "fa-map",
-          "open_default": true
+          "open_default": false
         },
         {
           "id": "03_Zoneamento_Urbano_e_Periurbano",
           "title": "Zoneamento e Uso do Solo",
           "icon": "fa-layer-group",
-          "open_default": true
+          "open_default": false
         }
       ]
     },
@@ -42,13 +42,13 @@
           "id": "03_MALHA_VIARIA_BASE_E_NOMENCLATURA",
           "title": "Malha Viária",
           "icon": "fa-road",
-          "open_default": true
+          "open_default": false
         },
         {
           "id": "02_INFRAESTRUTURA_VIARIA",
           "title": "Infraestrutura Viária",
           "icon": "fa-screwdriver-wrench",
-          "open_default": true
+          "open_default": false
         }
       ]
     },

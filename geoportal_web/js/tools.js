@@ -5298,10 +5298,10 @@ const GeoTools = (() => {
                     </div>
                     <div class="group-header-right">
                         <span class="group-count-pill" id="count-${esc(contentId)}">0/${groupDefs.length}</span>
-                        <i class="fa-solid fa-chevron-${isReviewGroup ? 'down' : 'right'} toggle-icon"></i>
+                        <i class="fa-solid fa-chevron-right toggle-icon"></i>
                     </div>
                 </div>
-                <div class="group-content" id="${esc(contentId)}" style="display: ${isReviewGroup ? 'block' : 'none'};"></div>`;
+                <div class="group-content" id="${esc(contentId)}" style="display: none;"></div>`;
 
             const content = group.querySelector('.group-content');
 
@@ -5361,7 +5361,7 @@ const GeoTools = (() => {
                 subMap.forEach(({ meta: sg, defs: sgDefs }) => {
                     if (!sgDefs.length) return;
                     const sgId = 'subgroup-' + sg.id.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-                    const openDef = sg.open_default !== false;
+                    const openDef = sg.open_default === true;
                     const subEl = document.createElement('div');
                     subEl.className = 'restricted-subgroup';
                     subEl.setAttribute('data-group-container', sgId);
@@ -5458,9 +5458,16 @@ const GeoTools = (() => {
             wrapper.appendChild(group);
         });
 
-        // Aglutina o grupo Loteamentos/Planta (Em Revisão) logo após Zoneamento R02 e Malha Viária Revisada
+        // Aglutina o grupo Loteamentos/Planta (Em Revisão) logo após Zoneamento R02 e Malha Viária Revisada (iniciando minimizado)
         const plantasCard = $('group-plantas-card');
         if (plantasCard) {
+            const plantasContent = $('group-plantas');
+            const plantasIcon = plantasCard.querySelector('.group-header .toggle-icon');
+            const hasCheckedPlanta = !!(plantasContent && plantasContent.querySelector('input[type="checkbox"]:checked'));
+            if (plantasContent && !hasCheckedPlanta) {
+                plantasContent.style.display = 'none';
+                if (plantasIcon) plantasIcon.className = 'fa-solid fa-chevron-right toggle-icon';
+            }
             const viarioEl = wrapper.querySelector('[data-group-container="group-restrito-viario"]');
             const reurbEl = wrapper.querySelector('.restricted-reurb-group');
             if (viarioEl && viarioEl.nextSibling) wrapper.insertBefore(plantasCard, viarioEl.nextSibling);

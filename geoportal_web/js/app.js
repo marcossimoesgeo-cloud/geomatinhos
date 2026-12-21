@@ -428,17 +428,11 @@ function setupUIEvents() {
     const btnCloseSidebar = document.getElementById('btn-close-sidebar');
 
     function collapseAllLayerGroups() {
-        document.querySelectorAll('.group-header').forEach(header => {
+        document.querySelectorAll('.group-header, .subgroup-header').forEach(header => {
             const contentId = header.getAttribute('data-toggle');
             const content = document.getElementById(contentId);
             const icon = header.querySelector('.toggle-icon');
-            const keepOpen = content && (
-                contentId === 'group-restrito-zoneamento' ||
-                contentId === 'group-restrito-viario' ||
-                contentId === 'group-plantas' ||
-                contentId.startsWith('subgroup-') ||
-                !!content.querySelector('input[type="checkbox"]:checked')
-            );
+            const keepOpen = content && !!content.querySelector('input[type="checkbox"]:checked');
             if (keepOpen) {
                 content.style.display = 'block';
                 if (icon) icon.className = 'fa-solid fa-chevron-down toggle-icon';
@@ -507,7 +501,10 @@ function setupUIEvents() {
         });
     });
 
-    // Inicializa todos os grupos recolhidos
+    // Garante que nenhuma camada inicie marcada por restauração de formulário do navegador e inicializa todos os grupos recolhidos
+    document.querySelectorAll('#tab-camadas .group-content input[type="checkbox"]').forEach(cb => {
+        cb.checked = false;
+    });
     collapseAllLayerGroups();
 
     // Slider de Opacidade do Zoneamento
