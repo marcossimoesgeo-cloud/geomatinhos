@@ -556,6 +556,20 @@
       "visible_default": false
     },
     {
+      "id": "planta_25_rosa_ferreira_gomes",
+      "file": "25_planta_rosa_ferreira_gomes.geojson",
+      "title": "Planta 25 - Rosa Ferreira Gomes",
+      "group": "plantas",
+      "type": "planta",
+      "color": "#232323",
+      "weight": 1.1,
+      "fill": true,
+      "fillColor": "#abdda4",
+      "fillOpacity": 0.65,
+      "name_field": "cod_lote",
+      "visible_default": false
+    },
+    {
       "id": "planta_26_vila_lica",
       "file": "26_planta_vila_lica.geojson",
       "title": "Planta 26 - Vila Lica",
