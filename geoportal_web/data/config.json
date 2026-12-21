@@ -542,6 +542,20 @@
       "visible_default": false
     },
     {
+      "id": "planta_18_jardim_santa_rosa",
+      "file": "18_planta_jardim_santa_rosa.geojson",
+      "title": "Planta 18 - Jardim Santa Rosa",
+      "group": "plantas",
+      "type": "planta",
+      "color": "#232323",
+      "weight": 1.1,
+      "fill": true,
+      "fillColor": "#66c2a5",
+      "fillOpacity": 0.65,
+      "name_field": "cod_lote",
+      "visible_default": false
+    },
+    {
       "id": "planta_21_vila_santa_rita_de_cassia",
       "file": "21_planta_vila_santa_rita_de_cassia.geojson",
       "title": "Planta 21 - Vila Santa Rita de Cássia",
