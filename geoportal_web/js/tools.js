@@ -3989,7 +3989,12 @@ const GeoTools = (() => {
         }
 
         // 6. Rótulos viários e numeração de lotes (rotacionados exatamente como na tela)
-        [window.viarioLabelGroup, window.plantaLabelGroup].forEach(lblGrp => {
+        const r02LblGroups = [];
+        state.restrictedActive.forEach(id => {
+            const def = state.restrictedDefsById.get(id);
+            if (def && def.type === 'label' && layersMap[id]) r02LblGroups.push(layersMap[id]);
+        });
+        [window.viarioLabelGroup, window.plantaLabelGroup, ...r02LblGroups].forEach(lblGrp => {
             if (!lblGrp || !map.hasLayer(lblGrp)) return;
             lblGrp.eachLayer(mk => {
                 if (!mk || !mk.getLatLng) return;
@@ -4010,14 +4015,14 @@ const GeoTools = (() => {
                 ctx.translate(pt.x, pt.y);
                 if (angle) ctx.rotate(angle * Math.PI / 180);
                 ctx.translate(0, yOff);
-                ctx.font = `700 ${fSize}px "Segoe UI", Arial, sans-serif`;
+                ctx.font = `800 ${fSize}px "Segoe UI", Arial, sans-serif`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 ctx.lineJoin = 'round';
-                ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+                ctx.strokeStyle = (meta && meta.strokeColor) ? meta.strokeColor : 'rgba(15, 23, 42, 0.9)';
                 ctx.lineWidth = 3.2;
                 ctx.strokeText(text, 0, 0);
-                ctx.fillStyle = '#ffffff';
+                ctx.fillStyle = (meta && meta.fillColor) ? meta.fillColor : '#ffffff';
                 ctx.fillText(text, 0, 0);
                 ctx.restore();
             });
@@ -5553,7 +5558,7 @@ const GeoTools = (() => {
     }
 
     function normalizeLabelAngle(angle) {
-        let rot = (-(Number(angle) || 0)) % 360; // QGIS anti-horário → CSS horário
+        let rot = (Number(angle) || 0) % 360; // Ângulo horário em graus (0° = Leste, + = horário / CSS rotate)
         if (rot > 180) rot -= 360;
         if (rot < -180) rot += 360;
         // Garante leitura sempre da esquerda para a direita (nunca de cabeça para baixo)
@@ -5567,9 +5572,10 @@ const GeoTools = (() => {
         const size = fontSizeOverride || def.label_size || 11;
         const color = def.label_color || '#0f172a';
         const halo = def.label_halo || '#ffffff';
+        const strokeW = size >= 12 ? 3.0 : 2.7;
         return L.divIcon({
             className: 'r02-street-label',
-            html: `<span style="transform:translate(-50%,-50%) rotate(${rot}deg);font-size:${size}px;color:${color};-webkit-text-stroke:2.8px ${halo};">${esc(text)}</span>`,
+            html: `<span style="transform:translate(-50%,-50%) rotate(${rot}deg);font-size:${size}px;color:${color};-webkit-text-stroke:${strokeW}px ${halo};">${esc(text)}</span>`,
             iconSize: [0, 0],
             iconAnchor: [0, 0]
         });
@@ -5607,19 +5613,21 @@ const GeoTools = (() => {
     function buildRestrictedLayerFromData(def, data) {
         let group;
         if (def.type === 'label') {
-            // Rótulos de logradouros (pontos com nome e ângulo normalizado + recorte por viewport + anticolisão OBB)
+            // Rótulos de logradouros (pontos alinhados ao eixo da via com ângulo horário normalizado + recorte por viewport + anticolisão OBB)
             const labelField = def.label_field || 'nome_logradouro';
             const angleField = def.angle_field || 'angulo_rotacao';
+            const color = def.label_color || '#0f172a';
+            const halo = def.label_halo || '#ffffff';
             group = L.layerGroup();
             const items = [];
             (data.features || []).forEach(f => {
                 if (!f || !f.geometry || f.geometry.type !== 'Point') return;
                 const p = f.properties || {};
                 const txt = String(p[labelField] || '').trim();
-                if (!txt || txt === 'NULL' || txt === '-') return;
+                if (!txt || txt === 'NULL' || txt === '-' || /^(RUA|AV\.?|AVENIDA|TRAV\.?|TRAVESSA)$/i.test(txt)) return;
                 const [lng, lat] = f.geometry.coordinates;
                 const rot = normalizeLabelAngle(p[angleField]);
-                const isMajor = /^(AVENIDA|AV\.|RODOVIA|ROD\.|ESTRADA|PR-\d+)/i.test(txt);
+                const isMajor = /^(AVENIDA|AV\b|RODOVIA|ROD\b|ESTRADA|PR-\d+)/i.test(txt);
                 items.push({ feature: f, lat, lng, text: txt, rawAngle: p[angleField], rot, isMajor });
             });
             items.sort((a, b) => (a.isMajor !== b.isMajor ? (a.isMajor ? -1 : 1) : b.text.length - a.text.length));
@@ -5632,8 +5640,8 @@ const GeoTools = (() => {
                 const z = map.getZoom();
                 if (def.min_zoom && z < def.min_zoom) return;
                 const bounds = map.getBounds().pad(0.08);
-                const fontSize = z >= 18 ? 12 : (z >= 17 ? 11 : 10);
-                const dedupeDistSq = (z >= 18 ? 120 : 165) ** 2;
+                const fontSize = z >= 19 ? 13 : (z >= 18 ? 12 : (z >= 17 ? 11 : 10));
+                const dedupeDistSq = (z >= 19 ? 120 : (z >= 18 ? 135 : 165)) ** 2;
                 const placedBoxes = [];
                 const placedByName = {};
 
@@ -5646,8 +5654,8 @@ const GeoTools = (() => {
                     if (exList && exList.some(e => ((e.x - pt.x) ** 2 + (e.y - pt.y) ** 2) < dedupeDistSq)) continue;
 
                     const rad = it.rot * Math.PI / 180;
-                    const hw = (it.text.length * fontSize * 0.58 + 10) * 0.5;
-                    const hh = (fontSize + 7) * 0.5;
+                    const hw = (it.text.length * fontSize * 0.58 + 8) * 0.5;
+                    const hh = (fontSize + 4) * 0.5;
                     const obb = { x: pt.x, y: pt.y, hw, hh, cos: Math.cos(rad), sin: Math.sin(rad), r: Math.hypot(hw, hh) };
                     let hit = false;
                     for (let k = 0; k < placedBoxes.length; k++) {
@@ -5666,7 +5674,7 @@ const GeoTools = (() => {
                     });
                     mk.feature = it.feature;
                     mk.layerDef = def;
-                    mk._labelMeta = { text: it.text, angle: it.rot, yOffset: 0, fontSize };
+                    mk._labelMeta = { text: it.text, angle: it.rot, yOffset: 0, fontSize, fillColor: color, strokeColor: halo };
                     group.addLayer(mk);
                 }
             };

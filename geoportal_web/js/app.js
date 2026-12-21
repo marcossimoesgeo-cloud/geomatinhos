@@ -1170,6 +1170,12 @@ function updateViarioLabels() {
     if (!map || !viarioLabelGroup) return;
 
     const viarioLayerOrder = [
+        'restrito_viario_rev_malha_unificada',
+        'viario_rev_malha_unificada',
+        'viario_rev_revestimento',
+        'viario_rev_iluminacao',
+        'viario_rev_agua',
+        'viario_rev_esgoto',
         'restrito_viario_rev_hierarquia',
         'restrito_viario_rev_estradas_rurais',
         'restrito_viario_rev_eixos_base',
@@ -2262,10 +2268,12 @@ function setupSearch() {
 
         // 1. Buscar em logradouros / ruas (PRIORIDADE — todas as bases viárias carregadas, agrupando trechos da mesma rua)
         const streetLayerIds = [
+            'viario_rev_malha_unificada',
             'restrito_viario_rev_malha_unificada',
             'malha_viaria',
             'hierarquia_vias',
             'malha_viaria_ibge',
+            'viario_rev_rotulos',
             'restrito_viario_rev_rotulos'
         ];
         const streetMap = new Map();
@@ -2280,7 +2288,7 @@ function setupSearch() {
                 let entry = streetMap.get(sNorm);
                 if (!entry) {
                     const bairro = bairroVal ? ` · ${bairroVal}` : '';
-                    const isRev = sid.startsWith('restrito_');
+                    const isRev = sid.startsWith('restrito_') || sid.startsWith('viario_rev_');
                     entry = {
                         title: sName,
                         type: (isRev ? 'Logradouro (Revisão R02)' : 'Logradouro / Rua') + bairro,
