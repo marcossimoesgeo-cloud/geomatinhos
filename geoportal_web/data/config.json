@@ -598,6 +598,20 @@
       "visible_default": false
     },
     {
+      "id": "planta_58_iolanda_souza_santos",
+      "file": "58_planta_iolanda_souza_santos.geojson",
+      "title": "Planta 58 - Iolanda Souza Santos",
+      "group": "plantas",
+      "type": "planta",
+      "color": "#232323",
+      "weight": 1.1,
+      "fill": true,
+      "fillColor": "#3288bd",
+      "fillOpacity": 0.65,
+      "name_field": "cod_lote",
+      "visible_default": false
+    },
+    {
       "id": "planta_71_vila_sao_pedro",
       "file": "71_planta_vila_sao_pedro.geojson",
       "title": "Planta 71 - Vila São Pedro",
