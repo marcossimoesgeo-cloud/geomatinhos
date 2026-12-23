@@ -2357,8 +2357,8 @@ function setupSearch() {
             }
         });
 
-        // 4. Buscar em loteamentos
-        if (layersMap['loteamento_por_bairro']) {
+        // 4. Buscar em loteamentos (seção Loteamentos/Planta — somente servidores autenticados)
+        if (window.GeoAuth && GeoAuth.isStaff() && layersMap['loteamento_por_bairro']) {
             let lotCount = 0;
             layersMap['loteamento_por_bairro'].eachLayer(layer => {
                 if (lotCount >= 6) return;

@@ -84,10 +84,21 @@ const GeoTools = (() => {
         return (def && def.title) || 'Feição';
     }
 
+    function isHiddenStaffPlantaLayer(id) {
+        const el = $('layer-' + id);
+        return !!(el && el.closest('#staff-plantas-host') && !(window.GeoAuth && GeoAuth.isStaff()));
+    }
+
+    function isStaffPlantaLayer(id) {
+        const el = $('layer-' + id);
+        return !!(el && el.closest('#group-plantas-card'));
+    }
+
     function eachFeatureLayer(cb) {
         Object.entries(layersMap).forEach(([id, group]) => {
-            if (!group || !group.eachLayer) return;
-            group.eachLayer(l => { if (l.feature) cb(l, id, state.restrictedIds.has(id)); });
+            if (!group || !group.eachLayer || isHiddenStaffPlantaLayer(id)) return;
+            const isRestr = state.restrictedIds.has(id) || isStaffPlantaLayer(id);
+            group.eachLayer(l => { if (l.feature) cb(l, id, isRestr); });
         });
     }
 
@@ -2209,7 +2220,7 @@ const GeoTools = (() => {
     function extractableLayers() {
         const list = [];
         Object.entries(layersMap).forEach(([id, g]) => {
-            if (!g || !g.eachLayer) return;
+            if (!g || !g.eachLayer || isHiddenStaffPlantaLayer(id)) return;
             let first = null;
             g.eachLayer(l => { if (!first && l.feature) first = l; });
             if (first) list.push({ id, title: layerTitle(first, id), visible: map.hasLayer(g) });

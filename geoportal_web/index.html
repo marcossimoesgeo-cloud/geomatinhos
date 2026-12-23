@@ -20,8 +20,8 @@
     <link rel="icon" type="image/png" href="img/logo-urbanismo.png">
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/style.css?v=20261221f">
-    <link rel="stylesheet" href="css/tools.css?v=20261221f">
+    <link rel="stylesheet" href="css/style.css?v=20261223a">
+    <link rel="stylesheet" href="css/tools.css?v=20261223a">
 </head>
 <body>
 
@@ -241,14 +241,32 @@
                                     </div>
                                 </div>
                                 <div class="group-header-right">
-                                    <span class="group-count-pill" id="count-group-plantas">0/12</span>
+                                    <span class="group-count-pill" id="count-group-plantas">0/13</span>
                                     <i class="fa-solid fa-chevron-right toggle-icon"></i>
                                 </div>
                             </div>
                             <div class="group-content" id="group-plantas" style="display: none;">
                                 <div class="staff-review-notice">
                                     <i class="fa-solid fa-clipboard-check"></i>
-                                    <span>Plantas de loteamento e conferência cadastral em revisão técnica pela equipe. A malha geral de loteamentos por bairro permanece disponível no acesso público.</span>
+                                    <span>Malha de loteamentos por bairro, plantas de parcelamento e conferência cadastral agrupadas para revisão técnica pela equipe.</span>
+                                </div>
+                                <div class="layer-item" data-layer-row="loteamento_por_bairro">
+                                    <label class="layer-label" for="layer-loteamento_por_bairro">
+                                        <span class="layer-badge" style="background: linear-gradient(45deg, #d7191c, #fdae61, #abdda4, #2b83ba); border: 1px solid #333;"></span>
+                                        <div class="layer-text-wrap">
+                                            <span class="layer-name"><i class="fa-solid fa-lock lock-ico"></i> Loteamentos por Bairro</span>
+                                            <span class="layer-desc-sub">Malha de plantas e loteamentos aprovados</span>
+                                        </div>
+                                    </label>
+                                    <div class="layer-actions">
+                                        <button type="button" class="btn-zoom-layer" data-zoom-layer="loteamento_por_bairro" title="Ligar e enquadrar Loteamentos por Bairro">
+                                            <i class="fa-solid fa-magnifying-glass-location"></i>
+                                        </button>
+                                        <label class="switch">
+                                            <input type="checkbox" id="layer-loteamento_por_bairro">
+                                            <span class="slider"></span>
+                                        </label>
+                                    </div>
                                 </div>
                                 <div class="layer-item" data-layer-row="planta_02_carlos_ilhe_i">
                                     <label class="layer-label" for="layer-planta_02_carlos_ilhe_i">
@@ -564,11 +582,11 @@
                             <i class="fa-solid fa-landmark group-ico" style="color: #0d3b66;"></i>
                             <div>
                                 <div class="group-title-text">Divisão Administrativa</div>
-                                <div class="group-subtitle-text">Limites Oficiais, Bairros e Loteamentos</div>
+                                <div class="group-subtitle-text">Limites Oficiais e Bairros</div>
                             </div>
                         </div>
                         <div class="group-header-right">
-                            <span class="group-count-pill" id="count-group-admin">0/4</span>
+                            <span class="group-count-pill" id="count-group-admin">0/3</span>
                             <i class="fa-solid fa-chevron-right toggle-icon"></i>
                         </div>
                     </div>
@@ -623,24 +641,6 @@
                                 </button>
                                 <label class="switch">
                                     <input type="checkbox" id="layer-limite_bairros_ipm">
-                                    <span class="slider"></span>
-                                </label>
-                            </div>
-                        </div>
-                        <div class="layer-item" data-layer-row="loteamento_por_bairro">
-                            <label class="layer-label" for="layer-loteamento_por_bairro">
-                                <span class="layer-badge" style="background: linear-gradient(45deg, #d7191c, #fdae61, #abdda4, #2b83ba); border: 1px solid #333;"></span>
-                                <div class="layer-text-wrap">
-                                    <span class="layer-name">Loteamentos por Bairro</span>
-                                    <span class="layer-desc-sub">Malha de plantas e loteamentos aprovados</span>
-                                </div>
-                            </label>
-                            <div class="layer-actions">
-                                <button type="button" class="btn-zoom-layer" data-zoom-layer="loteamento_por_bairro" title="Ligar e enquadrar Loteamentos">
-                                    <i class="fa-solid fa-magnifying-glass-location"></i>
-                                </button>
-                                <label class="switch">
-                                    <input type="checkbox" id="layer-loteamento_por_bairro">
                                     <span class="slider"></span>
                                 </label>
                             </div>
@@ -1136,7 +1136,7 @@
     <script src="js/supabase-config.js?v=20261217"></script>
     <script src="js/styles.js?v=20261217"></script>
     <script src="js/auth.js?v=20261217"></script>
-    <script src="js/tools.js?v=20261222a"></script>
-    <script src="js/app.js?v=20261222a"></script>
+    <script src="js/tools.js?v=20261223a"></script>
+    <script src="js/app.js?v=20261223a"></script>
 </body>
 </html>
